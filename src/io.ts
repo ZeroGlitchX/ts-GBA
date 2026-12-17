@@ -1,3 +1,4 @@
+import { Sound } from "./sound.js";
 import { Video, width, height } from "./video.js";
 import { keyInput } from "./gamepads.js";
 
@@ -38,7 +39,8 @@ class Dma {
 
     constructor(readonly index: number) {}
 
-    get width() { return this.control & 0x400 ? 4 : 2; }
+    private get sound() { return this.timing === 3 && (this.index === 1 || this.index === 2); }
+    get width() { return this.sound || (this.control & 0x400) ? 4 : 2; }
     get timing() { return (this.control >>> 12) & 3; }
 
     configure(value: number) {
@@ -52,15 +54,22 @@ class Dma {
         }
     }
 
+    requestSound(mask: number) {
+        if (!this.sound) return;
+        if ((this.to === 0x040000a0 && (mask & 1)) || (this.to === 0x040000a4 && (mask & 2))) {
+            this.trigger(3);
+        }
+    }
+
     trigger(timing: number) {
         if (this.active || !(this.control & 0x8000) || timing !== this.timing) return;
         this.active = true;
         this.started = false;
-        this.remaining = this.length || (this.index === 3 ? 0x10000 : 0x4000);
+        this.remaining = this.sound ? 4 : this.length || (this.index === 3 ? 0x10000 : 0x4000);
     }
 
     finishUnit() {
-        const src = (this.control >>> 7) & 3, dst = (this.control >>> 5) & 3;
+        const src = (this.control >>> 7) & 3, dst = this.sound ? 2 : (this.control >>> 5) & 3;
         const rom = this.from >= 0x08000000 && this.from < 0x0e000000;
         this.from += this.width * (rom || src === 0 ? 1 : src === 1 ? -1 : 0);
         this.to += this.width * (dst === 2 ? 0 : dst === 1 ? -1 : 1);
@@ -92,6 +101,7 @@ export class Io {
     private post = 0;
     cycles = 0;
     line = 0;
+    readonly sound = new Sound();
     readonly video = new Video();
     get dispcnt() { return this.video.display; }
     waitcnt = 0;
@@ -163,6 +173,13 @@ export class Io {
     private overflow(index: number) {
         const timer = this.timers[index];
         timer.counter = timer.reload;
+        if (index < 2) {
+            const request = this.sound.timer(index);
+            if (request) {
+                this.channels[1].requestSound(request);
+                this.channels[2].requestSound(request);
+            }
+        }
         if (timer.control & 0x40) this.flags |= 8 << index;
         const next = this.timers[index + 1];
         if (next && (next.control & 0x84) === 0x84 && ++next.counter === 0x10000) {
@@ -175,7 +192,7 @@ export class Io {
     }
 
     get deadline() {
-        let clocks = this.lcdDeadline;
+        let clocks = Math.min(this.lcdDeadline, this.sound.deadline(this.cycles));
         if (!this.hasTimers) return clocks;
         for (const t of this.timers) {
             if (t.running) clocks = Math.min(clocks, (0x10000 - t.counter) * t.period - t.phase);
@@ -184,7 +201,7 @@ export class Io {
     }
 
     advance(clocks: number) {
-        if (!this.hasTimers && clocks < this.lcdDeadline) {
+        if (!this.hasTimers && clocks < this.lcdDeadline && clocks < this.sound.deadline(this.cycles)) {
             this.lineClock += clocks;
             this.cycles += clocks;
             return;
@@ -203,11 +220,14 @@ export class Io {
                 timer.phase %= timer.period;
                 if (timer.counter === 0x10000) this.overflow(i);
             }
+            // On coincident edges, latch timer data before sampling the stereo DAC.
+            this.sound.clock(this.cycles);
             this.lcdEdge();
         }
     }
 
     read(offset: number, open: number) {
+        if (offset >= 0x60 && offset < 0xa8) return this.sound.read(offset, open, this.cycles);
         if (offset >= 0x100 && offset < 0x110) {
             const timer = this.timers[(offset - 0x100) >> 2];
             return offset & 2 ? timer.control : timer.counter;
@@ -233,6 +253,10 @@ export class Io {
     }
 
     write(offset: number, value: number, mask: number) {
+        if (offset >= 0x60 && offset < 0xa8) {
+            this.sound.write(offset, value, mask, this.cycles);
+            return;
+        }
         if (offset >= 0x100 && offset < 0x110) {
             const timer = this.timers[(offset - 0x100) >> 2];
             if (offset & 2) {

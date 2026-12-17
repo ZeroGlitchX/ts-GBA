@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
+import { checkAudio } from "./audioBrowser.mjs";
 import { fixture } from "./fixture.mjs";
 
 const portrait = (await readFile("styles.css", "utf8")).includes('"./assets/shells/portrait.css"');
@@ -299,6 +300,7 @@ async function verify(file) {
 try {
     console.log("Chrome", browser.version());
     for (const file of ["index.html", "dist/ts-GBA.html"]) await verify(file);
+    await checkAudio(browser);
     assert.deepEqual(await readFile("dist/ts-GBA.html"), await readFile("dist/app/index.html"));
 } finally {
     await browser.close();

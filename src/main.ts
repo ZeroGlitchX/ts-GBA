@@ -1,5 +1,8 @@
 import { element, load, save } from "./dom.js";
 import { setupInput } from "./input.js";
+import { AudioOutput } from "./audioOutput.js";
+import { SoundCheck } from "./music.js";
+import { masterClock } from "./sound.js";
 import { Orbit } from "./orbit.js";
 import { frameClocks } from "./video.js";
 import { keyInput } from "./gamepads.js";
@@ -45,12 +48,11 @@ const error = element("error");
 const volume = element<HTMLInputElement>("volume");
 const mute = element("mute");
 const soundTest = element<HTMLButtonElement>("sound-test");
-let context: AudioContext | undefined;
-let gain: GainNode | undefined;
+const audio = new AudioOutput();
 let muted = load("mute") === "true";
 volume.value = load("volume") || "50";
 function audioControls() {
-    if (gain) gain.gain.value = muted ? 0 : volume.valueAsNumber / 100;
+    audio.volume = muted ? 0 : volume.valueAsNumber / 100;
     const level = volume.value + "%";
     volume.style.setProperty("--level", level);
     element("volume-level").textContent = level;
@@ -75,43 +77,39 @@ function report(message = "") {
     error.hidden = !message;
 }
 
-// Short host-only chime. No emulated sound devices are connected yet.
-soundTest.onclick = async () => {
-    soundTest.disabled = true;
-    report();
+let check: SoundCheck | undefined;
+let audioSession = 0;
+
+function clearAudio() {
+    audioSession++;
+    check = undefined;
+    audio.clear();
+    soundTest.disabled = false;
+    soundTest.textContent = "Test";
+}
+
+async function enableAudio(test = false) {
+    const id = audioSession;
     try {
-        context ??= new AudioContext();
-        await context.resume();
-        if (!gain) {
-            gain = context.createGain();
-            gain.connect(context.destination);
+        await audio.enable();
+        if (id !== audioSession || document.hidden) return;
+        if (test) {
+            check = new SoundCheck(audio.sample);
+            soundTest.textContent = "♪";
+            schedule();
         }
-        audioControls();
-        const audio = context;
-        const output = gain;
-        const start = audio.currentTime;
-        [523.25, 659.25, 783.99, 1046.5].forEach((hz, i) => {
-            const tone = audio.createOscillator();
-            const envelope = audio.createGain();
-            const time = start + i * .1;
-            tone.type = "triangle";
-            tone.frequency.value = hz;
-            envelope.gain.setValueAtTime(0, time);
-            envelope.gain.linearRampToValueAtTime(.24, time + .012);
-            envelope.gain.exponentialRampToValueAtTime(.0001, time + .34);
-            tone.connect(envelope).connect(output);
-            tone.start(time);
-            tone.stop(time + .35);
-        });
-        soundTest.textContent = "♪";
-        setTimeout(() => {
-            soundTest.disabled = false;
-            soundTest.textContent = "Test";
-        }, 660);
     } catch {
+        if (id !== audioSession) return;
+        clearAudio();
         report("Audio unavailable. Check the browser’s sound permissions.");
-        soundTest.disabled = false;
     }
+}
+
+soundTest.onclick = () => {
+    report();
+    clearAudio();
+    soundTest.disabled = true;
+    void enableAudio(true);
 };
 
 const picker = element<HTMLInputElement>("rom-file");
@@ -129,7 +127,7 @@ let held = 0;
 let animation = 0;
 let deadline = 0;
 let paused = false;
-const interval = frameClocks * 1000 / 16777216;
+const interval = frameClocks * 1000 / masterClock;
 const context2d = canvas.getContext("2d")!;
 const pixels = context2d.createImageData(240, 160);
 
@@ -145,29 +143,50 @@ function present(frame: Uint16Array) {
     context2d.putImageData(pixels, 0, 0);
 }
 
+function schedule() {
+    cancelAnimationFrame(animation);
+    deadline = 0;
+    if (!document.hidden && (check || (orbit && !paused))) animation = requestAnimationFrame(tick);
+}
+
 function tick(now: number) {
-    if (!orbit || paused) return;
+    if (document.hidden) return;
     if (!deadline || now - deadline > 3 * interval) deadline = now;
     let frame;
     while (now >= deadline) {
-        frame = orbit.step(held);
+        if (orbit && !paused) frame = orbit.step(held);
+        if (check && !check.step()) {
+            check = undefined;
+            soundTest.disabled = false;
+            soundTest.textContent = "Test";
+        }
         deadline += interval;
     }
     if (frame) present(frame);
-    animation = requestAnimationFrame(tick);
+    if (check || (orbit && !paused)) animation = requestAnimationFrame(tick);
 }
 
+document.addEventListener("visibilitychange", () => {
+    clearAudio();
+    if (!document.hidden && orbit && !paused) void enableAudio();
+    schedule();
+});
+
 function pauseDemo(value: boolean) {
-    cancelAnimationFrame(animation);
     paused = value;
+    clearAudio();
+    if (orbit && !paused) void enableAudio();
     pause.querySelector("span")!.textContent = paused ? "Resume" : "Pause";
     pause.querySelector("path")!.setAttribute("d", paused ? "M7 5l11 7-11 7Z" : "M8 5v14M16 5v14");
-    deadline = 0;
-    if (orbit && !paused) animation = requestAnimationFrame(tick);
+    schedule();
 }
 
 function stopDemo() {
-    if (!orbit) return;
+    if (!orbit) {
+        clearAudio();
+        schedule();
+        return;
+    }
     orbit = undefined;
     pauseDemo(false);
     pause.disabled = reset.disabled = true;
@@ -180,7 +199,9 @@ function stopDemo() {
 
 function startDemo() {
     selection++;
-    orbit = new Orbit();
+    orbit = new Orbit((left, right, rate, cycle) => {
+        if (!check) audio.sample(left, right, rate, cycle);
+    });
     demo.hidden = previewStatus.hidden = note.hidden = openScreen.hidden = true;
     title.textContent = "Orbit";
     title.title = "Built-in graphics demo";
@@ -191,8 +212,8 @@ function startDemo() {
     reset.title = "Restart demo";
     document.body.dataset.state = "demo";
     report();
-    present(orbit.step(0));
     pauseDemo(false);
+    present(orbit.step(0));
 }
 demo.onclick = () => { startDemo(); pause.focus(); };
 pause.onclick = () => pauseDemo(!paused);

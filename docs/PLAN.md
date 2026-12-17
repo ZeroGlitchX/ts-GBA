@@ -45,14 +45,18 @@ The [original trace](TECHNICAL.md#reading-the-trace) remains a regression test f
 
 **Verified** — The [graphics tests](TECHNICAL.md#native-graphics) matched 38,400 pixel values and a separate expected frame hash for each mode. HBlank DMA held a single bright row at 73 through 600 frames. A separate VCOUNT interrupt test changed the backdrop at row 76. The four pinned programs each drew the expected mode 4 result screen. Type checks, 68 local tests and both offline Chrome entry points passed.
 
-**Try it** — Open the [standalone build](../README.md#open-the-preview), choose **Try demo** and rotate [Orbit](orbit.png) with L/R or Q/W. The demo drives video and keypad registers directly. Exact hardware contention and register latch delays remain open.
+**Try it** — Open the [standalone build](../README.md#open-the-preview), choose **Try demo** and rotate [Orbit](orbit.png) with L/R or Q/W. The demo drives video and keypad registers directly, with audio added in Milestone 4. Exact hardware contention and register latch delays remain open.
 
 ## 4. Produce timed sound
 
-- [ ] Implement both pulse voices, wave RAM, noise, Direct Sound A/B, routing, bias and timer-driven FIFO refills. Separate machine mixing from host resampling.
-- [ ] Keep audio bounded across suspend, reset, cartridge replacement and tab changes.
+- [x] Implement both pulse voices, wave RAM, noise, Direct Sound A/B, routing, bias and timer-driven FIFO refills. Separate machine mixing from host resampling.
+- [x] Keep audio bounded across suspend, reset, cartridge replacement and tab changes.
 
 **Exit** — A generated stereo sequence produces the expected sample order and hashes. Check FIFO DMA timestamps while video DMA competes. Compare audio backlog before and after a tab switch.
+
+**Verified** — The [sound probes](TECHNICAL.md#timed-sound) matched 65 stereo frames and a separate four-note pulse sequence. DMA0 delayed all four sound writes by eight clocks. The Chrome queue dropped to zero while hidden and stayed within 80 ms after return. Pause, reset, audio suspension, eject and valid replacement cleared playback. All 82 local tests, four pinned external programs and both offline Chrome pages passed.
+
+**Try it** — Press **Test** beside Volume for alternating stereo notes. Choose **Try demo** for Orbit’s pulse melody and wave bass. Hold L/R or Q/W to hear the noise channel. Speaker output and exact analog behavior remain unverified.
 
 ## 5. Play a complete scene
 

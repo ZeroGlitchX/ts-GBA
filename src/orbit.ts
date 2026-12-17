@@ -1,8 +1,10 @@
 import { bits } from "./gamepads.js";
+import { orbitMusic } from "./music.js";
+import type { SampleSink } from "./sound.js";
 import { Io } from "./io.js";
 import { frameClocks, type Video } from "./video.js";
 
-// Orbit is a native mode 1 scene. Only the LCD and keypad run in this exhibit.
+// Orbit drives the native mode 1 display, keypad and sound registers.
 function color(rgb: number) {
     return ((rgb >>> 19) & 31) | ((rgb >>> 6) & 992) | ((rgb << 7) & 31744);
 }
@@ -117,7 +119,8 @@ export class Orbit {
     private readonly io = new Io();
     private angle = 0;
 
-    constructor() {
+    constructor(output?: SampleSink) {
+        this.io.sound.onSample = output;
         sky(this.io.video);
         craft(this.io.video);
         this.io.write(12, 0x6801, 0xffff); // BG2, 256x256, wrap, map at 4000
@@ -138,6 +141,7 @@ export class Orbit {
         for (let i = 0; i < 8; i++) io.write(0x20 + 2 * i, matrix[i], 0xffff);
         const bright = Math.floor(io.cycles / frameClocks) & 4;
         io.video.palette.setUint16(0x21a, color(bright ? 0x7977ff : 0x4750ce), true);
+        orbitMusic(io, turn !== 0);
         io.advance(frameClocks);
         return io.video.frame;
     }
