@@ -144,8 +144,8 @@ test("Thumb BX can return to ARM and refills with words", () => {
     assert.equal(cpu.registers[7], 254);
 });
 
-test("unsupported ARM and Thumb instructions fail with state, encoding, PC and time", () => {
-    assert.throws(() => armProgram(0xef000000).step(), /ARM opcode 0xef000000 at 0x08000000 on cycle 20/);
+test("unknown service and undefined Thumb instruction stop with the caller and cycle", () => {
+    assert.throws(() => armProgram(0xefff0000).step(), /SWI 0xff at 0x08000000 on cycle 20/);
     const image = probe();
     image.writeUInt16LE(0xde01, 0xd8);
     const cpu = Arm7tdmi.directEntry(image);
@@ -167,14 +167,16 @@ test("offset ROM views, 128 KiB burst breaks and little-endian IWRAM instruction
     assert.equal(bus.cycles, 14);
 });
 
-test("ROM reads and signed word offsets work, unmapped and unsupported accesses stop", () => {
+test("ROM reads, signed word offsets, bus rotation and unpopulated Game Pak addresses", () => {
     const cpu = armProgram(0xe3a00403, 0xe2800004, 0xe59f1004, 0xe5001004, 0xe5102004, 0xdeadbeef);
     step(cpu, 5);
     assert.equal(cpu.registers[2], 0xdeadbeef);
     assert.equal(cpu.bus.peekIwramWord(0), 0xdeadbeef);
-    assert.throws(() => cpu.bus.storeWord(0x08000000, 1), /Unsupported write/);
-    assert.throws(() => cpu.bus.loadWord(0x03000002), /Unaligned/);
-    assert.throws(() => cpu.bus.storeWord(0x03000001, 42), /Unaligned/);
-    assert.throws(() => cpu.bus.fetch(0x08000100, false, true), /Unsupported fetch/);
-    assert.throws(() => Arm7tdmi.directEntry(new Uint8Array(4)), /Unsupported fetch/);
+    cpu.bus.storeWord(0x08000000, 1);
+    assert.equal(cpu.bus.loadWord(0x08000000), 0xe3a00403);
+    assert.equal(cpu.bus.loadWord(0x03000002), 0xbeefdead);
+    cpu.bus.storeWord(0x03000001, 42);
+    assert.equal(cpu.bus.peekIwramWord(0), 42);
+    assert.equal(cpu.bus.fetch(0x08000100, false, true), 0x00810080);
+    assert.throws(() => Arm7tdmi.directEntry(new Uint8Array(4)), /two ARM words/);
 });

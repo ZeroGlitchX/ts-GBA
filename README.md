@@ -2,7 +2,7 @@
 
 A Game Boy Advance emulator project in strict TypeScript targeting the original AGB-001 hardware. [Milestones](docs/PLAN.md) · [Hardware references and experiments](docs/TECHNICAL.md)
 
-**Milestone 1** runs a generated ten-instruction ARM and Thumb program in Node. The browser still previews cartridge headers, controls and sound. It cannot play games yet. Pause, Reset and save states stay disabled. GB and GBC software remains with ts-GBC.
+**Milestone 2** runs ARM and Thumb code in Node with a timed memory bus, DMA, timers, LCD events and interrupts. [The hardware notebook](docs/TECHNICAL.md#interrupt-and-dma-traces) shows how a generated cartridge wakes from HALT and how cartridge wait settings affect a competing transfer. The browser still previews cartridge headers, controls and sound. It cannot play games yet. Pause, Reset and save states stay disabled. GB and GBC software remains with ts-GBC.
 
 ![The indigo ts-GBA handheld with lighthouse pixel art and the emulator controls alongside](docs/console.jpg)
 
@@ -22,9 +22,11 @@ Open `dist/ts-GBA.html` in a browser. This single offline file includes the app,
 
 **Load ROM** or drop an uncompressed `.gba` file onto the page. The browser reads only the first 192 bytes and displays the title, game code, size and revision. A rejected file leaves the previous selection in place. Eject clears the selection. No game or firmware files are included or required.
 
-## Run the CPU probe
+## Run the CPU probes
 
-Run `npm run trace` after installing dependencies. It starts in ARM state at `08000000`, branches into the program, writes and reads internal RAM, then switches to Thumb. After ten steps the next address is `080000DC` and the first two words of RAM contain 42 and 43. The [trace notes](docs/TECHNICAL.md#reading-the-trace) explain the clock model and supported instructions.
+Run `npm run trace` after installing dependencies. It starts in ARM state at `08000000`, branches into the program, writes and reads internal RAM, then switches to Thumb. After ten steps the next address is `080000DC` and the first two words of RAM contain 42 and 43. The [trace notes](docs/TECHNICAL.md#reading-the-trace) explain the pipeline.
+
+Run `npm run trace:timing` for the timer interrupt and DMA traces. Run `npm run vectors -- /path/to/gba-tests` for the optional [pinned ARM, Thumb, memory and BIOS readback checks](docs/TECHNICAL.md#external-checks). The generated probes need no external data. The [two boot profiles](docs/TECHNICAL.md#boot-profiles) cover direct cartridge entry and reset with a caller-supplied 16 KiB BIOS.
 
 ## Try the controls
 

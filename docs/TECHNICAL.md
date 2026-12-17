@@ -11,13 +11,13 @@ This project targets GBA mode on the original Game Boy Advance. The portrait cas
 | Nintendo of America, [AGB Programming Manual v1.22](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf), August 10, 2001, AGB-06-0001-002B6, archived copy | Sections 2.3–3.3, 4–9, 10–12, 14–18 | Access widths, wait control, LCD, rendering, sound, timers, DMA, keypad, interrupts, power, system calls and registration data. Chapter 13 covers link functions. |
 | Arm, [ARM7TDMI Technical Reference Manual, DDI 0029G](https://documentation-service.arm.com/static/5e8e1323fd977155116a3129) | Sections 2.2–2.8, 3, 6.2–6.20 | Core state, register banking, exceptions, bus signals and instruction cycle sequences. Apply GBA bus costs to those transfers. |
 | [GBATEK](https://mgba-emu.github.io/gbatek/) by Martin Korth, community reference | GBA Memory Map, LCD Timings, Keypad Input, Cartridge Header, Backup Media, BIOS Functions | Cross-check register details, edge cases, the header complement and cartridge protocols. |
-| [mGBA timing constant](https://github.com/mgba-emu/mgba/blob/master/include/mgba/internal/gba/gba.h), [mGBA suite](https://github.com/mgba-emu/suite) and [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests) | GBA_ARM7TDMI_FREQUENCY, timing and instruction tests | Independent comparisons. Pin revisions and record hardware results when using these. The Milestone 1 tests use generated code. External CPU suites are planned for Milestone 2. |
+| [mGBA timing constant](https://github.com/mgba-emu/mgba/blob/master/include/mgba/internal/gba/gba.h), [mGBA suite](https://github.com/mgba-emu/suite) and [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests) | GBA_ARM7TDMI_FREQUENCY, timing and instruction tests | Independent comparisons. Pin revisions and record hardware results when using these. The [Milestone 2 results](#external-checks) list the pinned programs and pass criteria. |
 
 Prefer a repeatable measurement on a named board when references disagree. Preserve the smallest input, initial state, expected and actual events with timestamps, and the first mismatch. Never treat agreement between two emulators alone as a hardware measurement.
 
 ## Machine clock and ownership
 
-Plan for a headless, strict TypeScript machine. One clock equals one ARM7TDMI cycle at nominal 16,777,216 Hz. Four clocks per dot × 308 dots = 1,232 clocks per line. A frame has 228 lines, of which 160 are visible. From line 0, line 160 begins at cycle 197,120 and the next frame at 280,896. Dividing the clock by the frame length gives **59.72750057 Hz** or **16.742706 ms**. Use the integer ratio even when a reference rounds the frame rate differently. Region letters do not select a TV refresh rate.
+The headless machine uses strict TypeScript. One clock equals one ARM7TDMI cycle at nominal 16,777,216 Hz. Four clocks per dot × 308 dots = 1,232 clocks per line. A frame has 228 lines, of which 160 are visible. From line 0, line 160 begins at cycle 197,120 and the next frame at 280,896. Dividing the clock by the frame length gives **59.72750057 Hz** or **16.742706 ms**. Use the integer ratio even when a reference rounds the frame rate differently. Region letters do not select a TV refresh rate.
 
 Do not infer the HBlank flag, IRQ or DMA trigger from the 240 visible pixels. Probe each edge and the final VBlank line separately. Advance to observable events with stable tie ordering. Trace competing events before fixing their priority. Browser animation frames present completed output. They never clock individual devices.
 
@@ -56,11 +56,11 @@ Stop after step ten and check the two values, state bit and next instruction add
 
 Run `npm run trace`. The [driver](../scripts/trace.mjs) runs ten instructions from the [generated image](../tests/fixture.mjs) without a ROM directory or firmware. The entry branch and the 30 bytes at `C0–DD` matched a separate Clang ARM7TDMI assembly of the program. The checksum and registration data are synthetic.
 
-[Arm7tdmi.directEntry](../src/cpu.ts) starts with zeroed general registers and IWRAM, CPSR `1F` (ARM System mode), and a two-instruction pipeline fill from the Game Pak. This is a test profile. A BIOS reset would start at address zero. The CPU implements ARM conditional execution, immediate MOV and ADD with optional flag updates, immediate pre-indexed word LDR/STR without writeback, B and BX. Thumb supports ADDS imm8, STR imm5, B and BX. Unsupported instructions that pass their condition stop with the state, encoding, instruction address and detection cycle.
+[Arm7tdmi.directEntry](../src/cpu.ts) starts this probe in ARM System mode (CPSR `1F`) with cleared IWRAM and initialized stacks. The probe exercises a subset of the [CPU and bus](#cpu-and-bus) through both instruction sets.
 
 Each numbered line describes execution. Indented rows give start cycle, duration, access type, address and value. `N` starts a nonsequential transfer, `S` continues a burst and `I` is an internal cycle. R15 addresses the concurrent fetch, eight bytes ahead in ARM and four in Thumb. A branch discards the fall-through fetch and fills the pipeline at the destination. BX selects the instruction set from target bit zero before alignment. See [Arm DDI 0029G](https://documentation-service.arm.com/static/5e8e1323fd977155116a3129#page=143), sections 6.2, 6.4–6.5 and 6.7–6.8.
 
-[Bus](../src/bus.ts) models the first ROM window and 32 KiB IWRAM. At WAITCNT zero with Game Pak prefetch disabled, each 16-bit ROM transfer costs five clocks for N or three for S. A word needs two transfers. A 128 KiB boundary restarts a burst. An aligned IWRAM word takes one cycle, and the load adds one internal cycle. Data access interrupts the fetch sequence. See [AGB Programming Manual](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf#page=22), section 3.3, and [GBATEK](https://mgba-emu.github.io/gbatek/) under GBA System Control. Unmapped memory, out-of-image fetches and unaligned word transfers stop here. Their hardware behavior belongs to the next milestone.
+The trace uses the first ROM window and 32 KiB of IWRAM. At WAITCNT zero with Game Pak prefetch disabled, each 16-bit ROM transfer costs five clocks for N or three for S. A word needs two transfers. A 128 KiB boundary restarts a burst. An aligned IWRAM word takes one cycle, and the load adds one internal cycle. Data access interrupts the fetch sequence. See [AGB Programming Manual](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf#page=22), section 3.3, and [GBATEK](https://mgba-emu.github.io/gbatek/) under GBA System Control.
 
 | Cycle | Observation |
 | --- | --- |
@@ -73,15 +73,81 @@ Each numbered line describes execution. Indented rows give start cycle, duration
 
 The 105 clocks are a model result pending physical measurement. The [regression tests](../tests/cpu.test.mjs) compare every instruction and bus transfer, exercise both state transitions and change `EA00002E` to `EA00002F`. The first encoded word then differs, and the branch lands at `080000C4` instead of `080000C0`. Debug reads leave the clock unchanged.
 
+## CPU and bus
+
+[Arm7tdmi](../src/cpu.ts) decodes ARM and Thumb into shared arithmetic, transfer and exception paths. [ArmState](../src/armState.ts) handles shifter carry, signed overflow, banked registers and saved status. Ordinary instructions use 32-bit operations and exact integer sums. Long multiplies use BigInt before splitting the high and low words. Instruction tests cover shifts at 0, 32 and past 32, a carry into bit 31, FIQ banking, user-bank transfers and Thumb calls. See [Arm DDI 0029G](https://documentation-service.arm.com/static/5e8e1323fd977155116a3129), chapters 2 and 6.
+
+[Bus](../src/bus.ts) aligns physical transfers. Single word loads rotate right by eight bits per byte of displacement. An odd unsigned halfword load rotates the zero-extended halfword by eight. Its signed counterpart reads a signed byte. Multiple transfers align without rotating. Palette and background VRAM byte writes duplicate the byte while OBJ and OAM ignore them. The VRAM alias and OBJ boundary depend on address and display mode. The [local tests](../tests/armv4t.test.mjs) also distinguish instruction-derived open bus values from the protected BIOS latch. See [GBATEK](https://mgba-emu.github.io/gbatek/) under GBA Unpredictable Things.
+
+Each Game Pak window selects its own first and subsequent waits. The optional eight-halfword prefetch queue fills during free bus clocks, retaining partial work. A branch, ROM data transfer, DMA or WAITCNT change invalidates it. [Io](../src/io.ts) advances timers and LCD status on the same integer clock during both CPU and DMA work. It samples KEYCNT against the held mask supplied through `bus.io.setKeys(mask)`. IE and IF determine HALT wake. IME and the CPU interrupt mask also gate IRQ entry. Timer overflows and cascades precede coincident LCD edges in this model. The scheduler uses 1,006 for the HBlank status edge and clears VBlank at line 227. See the [AGB manual](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf) on timers, DMA and interrupts and [GBATEK](https://mgba-emu.github.io/gbatek/) on DISPSTAT, WAITCNT and prefetch.
+
+## Boot profiles
+
+- `Arm7tdmi.directEntry(image, observe?)` starts at `08000000` with System, IRQ and Supervisor stack pointers at `03007F00`, `03007FA0` and `03007FE0`. The [direct services](../src/firmware.ts) implement Halt, IntrWait, VBlankIntrWait, Div, DivArm, Sqrt, CpuSet and CpuFastSet. Unknown calls stop with the service number, caller PC and clock. An original ARM stub at `18` saves registers and calls the cartridge handler through `03007FFC`. The handler must acknowledge IF. IntrWait also needs the handler to update `03007FF8`. Direct entry models firmware readback at boot and on service and IRQ returns using the [protected-read observations](https://github.com/jsmolka/gba-tests/blob/a7113b67e63f83a9b321696ddd7042ccfad6c881/bios/bios.asm).
+- `Arm7tdmi.reset(image, bios, observe?)` requires a local 16 KiB byte array. It starts in ARM Supervisor mode at zero with CPSR `D3`. Firmware executes through the CPU, including SWI, IRQ and undefined instruction vectors. Reads from outside firmware see the last BIOS fetch. The [reset regression](../tests/armv4t.test.mjs) generates a tiny vector table, enters the cartridge and returns from two exceptions. A supplied file's size alone cannot establish its identity. No proprietary firmware was used or distributed.
+
+## Interrupt and DMA traces
+
+Run `npm run trace:timing`. The [generated timer program](../tests/timingFixture.mjs) installs its own handler and enables timer 0 with reload `FF80` and a one-clock prescaler. At clock 100 the write has completed. Two modeled start clocks and 128 increments put the overflow at clock 230.
+
+| Clock | State before the next step |
+| --- | --- |
+| 108 | HALT holds execution at `08000028`. |
+| 230 | IF bit 3 is set. The next step takes the interrupt. |
+| 240 | IRQ mode is executing the vector at `00000018`. |
+| 266 | The cartridge handler starts at `08000030`. |
+| 305 | The handler has stopped the timer and written one to IF bit 3 to clear it. |
+| 344 | System mode resumes at `08000028` with r4 incremented once. |
+| 350 | r5 is 42. The next instruction is the idle branch. |
+
+The second experiment arms DMA3 before a pending ARM fetch. Both runs copy `1234ABCD` from `0800000C` to `03000000`. The table gives the start clock and duration of each transfer.
+
+| Bus owner and address | WAITCNT `0000` | WAITCNT `0008` |
+| --- | --- | --- |
+| DMA startup | 18 + 2 | 18 + 2 |
+| DMA read `0800000C` | 20 + 5 | 20 + 3 |
+| DMA write `03000000` | 25 + 1 | 23 + 1 |
+| DMA read `0800000E` | 26 + 3 | 24 + 3 |
+| DMA write `03000002` | 29 + 1 | 27 + 1 |
+| CPU fetch `08000008` | 30 + 5 | 28 + 3 |
+| CPU fetch `0800000A` | 35 + 3 | 31 + 3 |
+
+The first difference is the nonsequential DMA read at clock 20. Bits 2–3 change the first WS0 wait from four to two plus one transfer clock. The CPU restarts its burst after DMA and saves another two clocks. The sequential halves still take three clocks each. The next instruction starts at 38 or 34. The [timing tests](../tests/timing.test.mjs) also exercise simultaneous requests, a higher priority HBlank request during a burst and a return from an ARM IRQ to a sleeping Thumb caller.
+
+## External checks
+
+Run against [jsmolka/gba-tests at a7113b6](https://github.com/jsmolka/gba-tests/tree/a7113b67e63f83a9b321696ddd7042ccfad6c881) outside this checkout. The test images are optional.
+
+```sh
+git clone https://github.com/jsmolka/gba-tests.git ../gba-tests
+git -C ../gba-tests checkout --detach a7113b67e63f83a9b321696ddd7042ccfad6c881
+npm run vectors -- ../gba-tests
+```
+
+The [runner](../scripts/vectors.mjs) verifies each SHA-256 digest and stops at the result comparison in the [upstream macro](https://github.com/jsmolka/gba-tests/blob/a7113b67e63f83a9b321696ddd7042ccfad6c881/lib/macros.inc). It checks ARM state, PC, opcode and a zero result register before any result text is drawn. A nonzero result reports the first failing test number. A digest mismatch, trap or missed comparison within one million clocks fails the run.
+
+| Suite | Evaluation PC | Register | Modeled clock | Result |
+| --- | --- | --- | --- | --- |
+| ARM | `08001D74` | r12 | 197194 | Pass |
+| Thumb | `0800095C` | r7 | 197165 | Pass |
+| Memory | `08000378` | r12 | 197181 | Pass |
+| BIOS readback | `08000270` | r12 | 478095 | Pass |
+
+Node 22.22.1, direct entry. **Two CPU suites passed, zero failed. Four suites passed overall, zero failed.** Counts are by image. The first ARM run identified case 234. The [regression](../tests/armv4t.test.mjs) checks that a test instruction encoded with PC as the destination restores SPSR without refilling the pipeline.
+
+### Accuracy limits
+
+These results establish a reproducible software baseline. Physical timing, commercial firmware boot and gameplay remain unverified. IRQ entry and DMA grants occur at instruction boundaries, with DMA priority rechecked between units. Precise bus arbitration, prefetch stalls, timer enable phase, open bus after DMA and separate HBlank signal offsets still need board measurements. Direct service timing is approximate. STOP, special sound and video DMA triggers, pixel rendering, audio and backup devices remain outside this implementation.
+
 ## Console preview
 
 The [portrait layout](../assets/shells/portrait.css) uses a 240 × 160 display with L and R on the front. [Classic and Solid](../assets/shells/README.md) reuse the same HTML, switches and screen. The build inlines only the selected styles and keeps the archive screenshots separate.
 
-The browser entry point is [main.ts](../src/main.ts). The [cartridge header reader](../src/cartridge.ts) and [gamepad mappings](../src/gamepads.ts) also type-check without DOM libraries. [input.ts](../src/input.ts) merges keyboard, captured pointers and one selected gamepad by source. Releasing one source leaves any others intact. The console's `data-keyinput` shows the ten active-low bits for inspection. A future machine will sample them separately from host presentation.
+The browser entry point is [main.ts](../src/main.ts). The [cartridge header reader](../src/cartridge.ts) and [gamepad mappings](../src/gamepads.ts) also type-check without DOM libraries. [input.ts](../src/input.ts) merges keyboard, captured pointers and one selected gamepad by source. Releasing one source leaves any others intact. The console's `data-keyinput` shows the ten active-low bits for inspection. Milestone 5 will connect these inputs to the headless machine.
 
 [Gamepad setup](../src/padSetup.ts) retains the previous automatic choice while connected. A pinned device waits for its return. Profiles use browser ID, mapping, button and axis counts and an occurrence number. Two identical controllers may swap identity when both disconnect and reconnect in a different order. Raw devices can use different button numbers, so try the guided sequence before concluding a physical button is faulty.
 
-[Browser checks](../tests/preview.mjs) run with `npm run test:browser` and no networking. Milestone 1 checks used Chrome 159.0.8154.58 on Linux. The development page and inline HTML passed with Portrait, Classic and Solid in both themes at 1440 × 900, 1280 × 720, 1024 × 768, 768 × 1024, 390 × 844 and 320 × 640. The script checks the embedded art against the source PNG, keyboard focus and release, touch diagonals with B and L, cancellation, a simulated standard Xbox pad and a raw 8BitDo profile, guided setup, pinning, reconnect, reload, file replacement, eject, audio controls and fallback with storage and gamepad access blocked. The two standalone entry points were byte-identical for each layout. The chime check observes the Web Audio control path. Physical controllers, speakers and mobile hardware still need hands-on testing.
+[Browser checks](../tests/preview.mjs) run with `npm run test:browser` and no networking. Milestone 2 rechecked the default layout on Chrome 159.0.8154.58 on Linux. Milestone 1 covered all three shells. The development page and inline HTML passed with Portrait, Classic and Solid in both themes at 1440 × 900, 1280 × 720, 1024 × 768, 768 × 1024, 390 × 844 and 320 × 640. The script checks the embedded art against the source PNG, keyboard focus and release, touch diagonals with B and L, cancellation, a simulated standard Xbox pad and a raw 8BitDo profile, guided setup, pinning, reconnect, reload, file replacement, eject, audio controls and fallback with storage and gamepad access blocked. The two standalone entry points were byte-identical for each layout. The chime check observes the Web Audio control path. Physical controllers, speakers and mobile hardware still need hands-on testing.
 
 ## Local cartridge survey
 

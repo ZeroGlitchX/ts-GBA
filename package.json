@@ -9,6 +9,8 @@
     "build": "npm run build:preview && node scripts/build-app.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:browser": "npm run build && node tests/preview.mjs",
+    "vectors": "tsc && node scripts/vectors.mjs",
+    "trace:timing": "tsc && node scripts/timing.mjs",
     "trace": "tsc && node scripts/trace.mjs",
     "inspect": "tsc && node scripts/inspect.mjs"
   },

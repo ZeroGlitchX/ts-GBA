@@ -22,15 +22,19 @@
 
 **Verified** — Node 22.22.1, local Milestone 1, direct Game Pak entry with WAITCNT zero. `npm run trace` reported 105 modeled clocks including pipeline fill, next Thumb instruction `E7FE` at `080000DC`, IWRAM words 42 and 43. Changing the branch by one word failed the regression and moved the next address to `080000C4`. `npm run typecheck` passed with and without DOM types. `npm test` passed all 25 tests and `npm run test:browser` passed both offline entry points.
 
-**Limits** — This is the generated [CPU and bus experiment](TECHNICAL.md#reading-the-trace). The browser remains a preview. Full reset, BIOS services and timing verification against hardware follow in later milestones.
+The [original trace](TECHNICAL.md#reading-the-trace) remains a regression test for the expanded CPU.
 
 ## 2. Complete the CPU and establish bus timing
 
-- [ ] Add ARMv4T arithmetic, shifter carry, multiply, transfers, banked registers, PSRs, exceptions and remaining Thumb groups. Check aligned, rotated and odd accesses independently.
-- [ ] Implement wait regions, prefetch, internal cycles, open bus and BIOS visibility. Schedule LCD edges, timers, keypad, DMA and interrupts in CPU clocks.
-- [ ] Distinguish direct entry with explicit firmware service implementations from reset via an optional local BIOS. Trap unknown services with the calling PC.
+- [x] Add ARMv4T arithmetic, shifter carry, multiply, transfers, banked registers, PSRs, exceptions and remaining Thumb groups. Check aligned, rotated and odd accesses independently.
+- [x] Implement wait regions, prefetch, internal cycles, open bus and BIOS visibility. Schedule LCD edges, timers, keypad, DMA and interrupts in CPU clocks.
+- [x] Distinguish direct entry with explicit firmware service implementations from reset via an optional local BIOS. Trap unknown services with the calling PC.
 
 **Exit** — A generated program sets a timer, halts, services its interrupt, clears IF and resumes. Record a competing DMA and Game Pak fetch, repeat with a different WAITCNT and explain the first timing change. Record the pass and failure counts for pinned external CPU tests.
+
+**Verified** — On Node 22.22.1, the [timer program](TECHNICAL.md#interrupt-and-dma-traces) resumed at clock 344 and produced 42 at clock 350. Changing WAITCNT from `0000` to `0008` shortened the DMA and fetch sequence by four clocks. The [pinned external checks](TECHNICAL.md#external-checks) passed all four suites, including both CPU suites. Type checks, 48 local tests and both offline Chrome entry points passed.
+
+**Limits** — Reset was exercised with generated firmware. Direct entry implements a subset of services. The cycle counts are model results pending hardware measurements. The browser still runs the console preview.
 
 ## 3. Render native pixels
 
