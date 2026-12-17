@@ -1,6 +1,6 @@
 # AGB-001 hardware notebook
 
-[Overview](../README.md) · [Milestones](PLAN.md)
+[Overview](../README.md) · [Milestones](PLAN.md) · [Architecture](../assets/gba-architecture.svg) · [Release candidate](RELEASE.md)
 
 ## Sources and scope
 
@@ -11,7 +11,7 @@ This project targets GBA mode on the original Game Boy Advance. The portrait cas
 | Nintendo of America, [AGB Programming Manual v1.22](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf), August 10, 2001, AGB-06-0001-002B6, archived copy | Sections 2.3–3.3, 4–9, 10–12, 14–18 | Access widths, wait control, LCD, rendering, sound, timers, DMA, keypad, interrupts, power, system calls and registration data. Chapter 13 covers link functions. |
 | Arm, [ARM7TDMI Technical Reference Manual, DDI 0029G](https://documentation-service.arm.com/static/5e8e1323fd977155116a3129) | Sections 2.2–2.8, 3, 6.2–6.20 | Core state, register banking, exceptions, bus signals and instruction cycle sequences. Apply GBA bus costs to those transfers. |
 | [GBATEK](https://mgba-emu.github.io/gbatek/) by Martin Korth, community reference | GBA Memory Map, LCD Timings, Keypad Input, Cartridge Header, Backup Media, BIOS Functions | Cross-check register details, edge cases, the header complement and cartridge protocols. |
-| [mGBA timing constant](https://github.com/mgba-emu/mgba/blob/master/include/mgba/internal/gba/gba.h), [mGBA suite](https://github.com/mgba-emu/suite) and [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests) | GBA_ARM7TDMI_FREQUENCY, timing and instruction tests | Independent comparisons. Pin revisions and record hardware results when using these. The [Milestone 2 results](#external-checks) list the pinned programs and pass criteria. |
+| [mGBA timing constant](https://github.com/mgba-emu/mgba/blob/master/include/mgba/internal/gba/gba.h), [mGBA suite](https://github.com/mgba-emu/suite) and [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests) | GBA_ARM7TDMI_FREQUENCY, timing and instruction tests | Independent comparisons. Pin revisions and record hardware results when using these. The [external results](#external-checks) list the pinned programs and pass criteria. |
 
 Prefer a repeatable measurement on a named board when references disagree. Preserve the smallest input, initial state, expected and actual events with timestamps, and the first mismatch. Never treat agreement between two emulators alone as a hardware measurement.
 
@@ -124,7 +124,7 @@ git -C ../gba-tests checkout --detach a7113b67e63f83a9b321696ddd7042ccfad6c881
 npm run vectors -- ../gba-tests
 ```
 
-The [runner](../scripts/vectors.mjs) verifies each SHA-256 digest and stops at the result comparison in the [upstream macro](https://github.com/jsmolka/gba-tests/blob/a7113b67e63f83a9b321696ddd7042ccfad6c881/lib/macros.inc). It checks ARM state, PC, opcode and a zero result register before any result text is drawn. A nonzero result reports the first failing test number. A digest mismatch, trap or missed comparison within one million clocks fails the run.
+The [runner](../scripts/vectors.mjs) verifies each SHA-256 digest and stops at the result comparison in the [upstream macro](https://github.com/jsmolka/gba-tests/blob/a7113b67e63f83a9b321696ddd7042ccfad6c881/lib/macros.inc). It checks ARM state, PC, opcode and a zero result register before any result text is drawn. A nonzero result reports the first failing test number. The deadline is one million clocks for short tests and 100 frames for flash programs that write and verify a full bank. A digest mismatch, trap, missed comparison or wrong output fails the run. The three graphics programs use separate pixel checks.
 
 | Suite | Evaluation PC | Register | Milestone 2 clock | Milestone 3 clock | Result |
 | --- | --- | --- | --- | --- | --- |
@@ -133,9 +133,27 @@ The [runner](../scripts/vectors.mjs) verifies each SHA-256 digest and stops at t
 | Memory | `08000378` | r12 | 197181 | 197166 | Pass |
 | BIOS readback | `08000270` | r12 | 478095 | 478062 | Pass |
 
-Node 22.22.1, direct entry. **Two CPU suites passed, zero failed. Four suites passed overall, zero failed.** Counts are by image. The first ARM run identified case 234. The [regression](../tests/armv4t.test.mjs) checks that a test instruction encoded with PC as the destination restores SPSR without refilling the pipeline.
+Node 22.22.1, direct entry. **All four original programs passed at Milestone 3.** The release candidate reproduced those comparison clocks. The first ARM run identified case 234. The [regression](../tests/armv4t.test.mjs) checks that a test instruction encoded with PC as the destination restores SPSR without refilling the pipeline.
 
-Milestone 3 adds contention on video accesses. This shifts the phase of the VBlank polling loop, so a comparison can move earlier or later. After each successful register check the runner continues to the end of the fourth frame and verifies the rendered mode 4 result. All four programs drew “All tests passed” with native SHA-256 `59ce42abae9825c2d2579c5cd838e47d88be917e37ea36ff162d46fc5d0991e3`. The hash records the visually checked local result for regression testing.
+Milestone 3 adds contention on video accesses. This shifts the phase of the VBlank polling loop, so a comparison can move earlier or later. After each successful register check the runner continues until four frame boundaries have passed and verifies the rendered mode 4 result. All four programs drew “All tests passed” with native SHA-256 `59ce42abae9825c2d2579c5cd838e47d88be917e37ea36ff162d46fc5d0991e3`. The hash records the visually checked local result for regression testing.
+
+### Release candidate checks
+
+All **11 selected programs** passed from direct entry. The BIOS readback program checks protected fetches. The [generated reset test](#generated-scene-replay) separately exercises execution from address zero.
+
+| Additional program | Evaluation PC | Clock | Required result |
+| --- | --- | ---: | --- |
+| `save/none` | `08000158` | 197167 | r12 zero and passing screen |
+| `save/sram` | `08000320` | 197171 | r12 zero and passing screen |
+| `save/flash64` | `08000978` | 20702589 | r12 zero and passing screen |
+| `save/flash128` | `08000AFC` | 20702593 | r12 zero and passing screen |
+| `ppu/stripes` | — | 1123584 | Alternating eight-pixel bands of `560B` and `6290` |
+| `ppu/shades` | — | 1123584 | Every pixel equals `(x >> 4) << 11` |
+| `ppu/hello` | — | 1123584 | Inspected greeting frame, SHA-256 `56cd131fb3915fe7e410be228a8c09e99132064799f148583636ca75745bedf7` |
+
+The [no-save probe](https://github.com/jsmolka/gba-tests/blob/a7113b67e63f83a9b321696ddd7042ccfad6c881/save/none.asm) initially failed case 1. A CPU read with no parallel chip returned instruction data. Both `0E000000` and `0F000000` now return `FF` for byte reads. A [local regression](../tests/machine.test.mjs) also checks wider accesses and EEPROM boards. The other save probes use placeholder library tags, so the harness supplies the specified chip directly. Production cartridge detection is unchanged.
+
+The upstream [unsafe cases](https://github.com/jsmolka/gba-tests/tree/a7113b67e63f83a9b321696ddd7042ccfad6c881/unsafe) report disagreement over SRAM aliasing and unused ROM reads on a flash cartridge. They remain outside the pass count pending independent board measurements.
 
 ### Accuracy limits
 
@@ -234,7 +252,9 @@ An unambiguous versioned `SRAM` or `SRAM_F` marker enables 32 KiB initialized to
 
 Run `npm run scene` to create `dist/Twin-Peaks.gba`. The [ARM program](../tests/scene.mjs) uploads two indexed landscapes with DMA3, starts a pulse, waits for VBlank and reads the keypad. Start selects the night page and B returns to daylight. One byte of SRAM preserves the selected page across Reset.
 
-`npm run replay` runs [both passes](../tests/replay.test.mjs) from fresh SRAM. The movie holds Start on frames 20–24 and B on frames 90–94, counting from 1. The changes appear on frames 21 and 91. One pass converts every frame to RGBA and sends samples through the real audio adapter with a simulated device clock. The other collects native output only. The passes matched at both transitions and frame 600, including the CPU pipeline, device state, memory and SRAM. The test fingerprints enumerable fields and binary views for comparisons within the same build. Save-state compatibility is a separate milestone.
+`npm run replay` runs [three passes](../tests/replay.test.mjs) from fresh SRAM. The movie holds Start on frames 20–24 and B on frames 90–94, counting from 1. The changes appear on frames 21 and 91. One direct-entry pass converts every frame to RGBA and sends samples through the real audio adapter with a simulated device clock. The second collects native output only. The direct-entry passes matched at both transitions and frame 600, including the CPU pipeline, device state, memory and SRAM. The test fingerprints enumerable fields and binary views for comparisons within the same build. See [save verification](#save-verification) for serialized state checks.
+
+The third pass starts at address zero in Supervisor mode with [generated 16 KiB test firmware](../tests/fixture.mjs), SHA-256 `95974eb0c382451649e23455fcd8657af68abcdb90d729814fbd72aec2411688`. It enters System mode, branches to the scene and handles Halt by writing HALTCNT. After frame 21 the test saves and restores the waiting machine inside the SWI handler at `00000014`. Returning through `MOVS pc, lr` resumes the cartridge. All three passes reproduced the following hashes.
 
 | Output over 600 frames | SHA-256 |
 | --- | --- |
@@ -243,7 +263,7 @@ Run `npm run scene` to create `dist/Twin-Peaks.gba`. The [ARM program](../tests/
 
 ### Local game observations
 
-[Optional input movies](../scripts/play.mjs) run with `npm run play -- /path/to/file.gba`. Both observations used revision 0, direct entry and fresh session SRAM. The table shows the first 16 hexadecimal digits of each native frame hash. A second run matched the full hashes of the inspected frames.
+[Optional input movies](../scripts/play.mjs) run with `npm run play -- /path/to/file.gba`. Both observations used revision 0, direct entry and fresh session SRAM. The table shows the first 16 hexadecimal digits of each native frame hash. The candidate matched the full hashes of all five inspected frames. The runner enforces those hashes on revision 0 and reports other revisions without treating them as reference runs. The ROM SHA-256 prefixes were `50c211f4299818f7` for AFZE and `a024ef6fa8ff1944` for AMTP.
 
 | Game | Frame | Observation | SHA-256 prefix |
 | --- | ---: | --- | --- |
@@ -264,7 +284,7 @@ For a separate 360-frame idle boot, run `npm run play -- --sram /path/to/file.gb
 
 The [standalone benchmark](../scripts/benchmark.mjs) runs with `npm run benchmark` for Twin Peaks or `npm run benchmark -- /path/to/file.gba` for an optional local cartridge. Baseline host was Linux 7.0.0-48-generic x64, AMD Ryzen 7 260 with Radeon 780M Graphics, offline headless Chrome 159.0.8154.58. Each sample covers the animation callback including emulation, audio scheduling, conversion and canvas submission. GPU composition and physical speaker output are outside the measurement.
 
-After 120 warm-up presentations, each run measured the next 600 with no input. The two local runs measure opening sequences. Gameplay observations above used longer, separate input movies. All three runs stayed within the **16.743 ms** budget on this host.
+After 120 warm-up presentations, each run measured the next 600 with no input. The two local runs measure opening sequences. Gameplay observations above used longer, separate input movies. All three Milestone 5 runs stayed within the **16.743 ms** budget on this host.
 
 | Workload | Median ms | p95 ms | Worst ms | Dropped presentations | Audio underruns |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -273,6 +293,14 @@ After 120 warm-up presentations, each run measured the next 600 with no input. T
 | Metroid Fusion | 2.4 | 3.4 | 4.9 | 0 | 0 |
 
 A repeat of Twin Peaks after the final cartridge validation change measured 1.5 ms median, 2.1 ms p95 and 3.0 ms worst. Chrome presented one catch-up batch that skipped an intermediate frame. The audio queue recorded zero underruns.
+
+The [release candidate](RELEASE.md) repeated the same workloads on the same host and Chrome version. No callback gap triggered a clock rebase.
+
+| Candidate workload | Median ms | p95 ms | Worst ms | Dropped presentations | Audio underruns |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Twin Peaks | 1.5 | 2.0 | 2.9 | 0 | 0 |
+| F-Zero Maximum Velocity | 9.4 | 10.7 | 14.1 | 0 | 0 |
+| Metroid Fusion | 2.4 | 3.3 | 4.3 | 0 | 0 |
 
 The benchmark replays animation timestamps through the same [frame clock](../src/display.ts) to count intermediate frames skipped in a catch-up batch. An underrun means a new Web Audio block was scheduled after the previous one had already ended. No callback gap exceeded four frame intervals during these measurements. Results depend on the browser and host load.
 
@@ -312,6 +340,8 @@ The [generated tests](../tests/progress.test.mjs) cover device commands, DMA and
 Advance Wars (AWRP) reproduced an unsupported `BgAffineSet` at `0807A17C` after selecting English. The [direct services](../src/firmware.ts) now cover background and object affine transforms, selected RAM and register resets, Huffman and differential decoding. See [GBATEK BIOS functions](https://mgba-emu.github.io/gbatek/) for record formats. Calls remain high-level approximations. A local playthrough reached the first Field Training map. In a separate offline Chrome run, the populated 65,536-byte flash export matched after eject and reload. A paused title-screen state restored identical canvas pixels.
 
 Run `npm run check:saves` with private media in `roms/`, or supply `-- /path/to/folder`. This [local check](../scripts/check-saves.mjs) writes no game or save files. Of 81 images, 20 hit an unsupported firmware call in the first 120 frames before Milestone 6. All 81 completed 120 frames, a state round trip and a ten-frame replay after the changes. Battery records matched for all 67 devices with a known size at that point.
+
+The candidate repeated the same checks on 80 revision 0 images and one revision 1 image with identical totals. Use `npm run check:saves -- --matrix /path/to/folder` to print game codes, revisions, SHA-256 prefixes, devices and outcomes locally. The candidate run included Advance Wars (AWRP revision 0, `9cc6db0832d7b725`) with 64 KiB flash.
 
 | 120-frame sample | Images |
 | --- | ---: |

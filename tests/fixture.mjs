@@ -43,3 +43,18 @@ export function lateTrap() {
     ].forEach((word, i) => image.writeUInt32LE(word, 0xc0 + i * 4));
     return image;
 }
+
+// Original 16 KiB test firmware for Twin Peaks. Enter System mode from the
+// reset vector. The scene's only SWI (Halt) sleeps via a real HALTCNT write.
+// This deliberately has no other BIOS services or startup animation.
+export function resetFixture() {
+    const bios = Buffer.alloc(0x4000);
+    bios.writeUInt32LE(0xea000006, 0);       // B 0x20
+    bios.writeUInt32LE(0xe3a0c301, 8);       // MOV r12, #0x04000000
+    bios.writeUInt32LE(0xe3a0b000, 12);      // MOV r11, #0
+    bios.writeUInt32LE(0xe5ccb301, 16);      // STRB r11, [r12, #0x301]
+    bios.writeUInt32LE(0xe1b0f00e, 20);      // MOVS pc, lr
+    bios.writeUInt32LE(0xe321f01f, 0x20);    // MSR CPSR_c, #System
+    bios.writeUInt32LE(0xe3a0f302, 0x24);    // MOV pc, #0x08000000
+    return bios;
+}

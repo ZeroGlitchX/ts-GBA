@@ -1,8 +1,8 @@
 # ts-GBA
 
-A Game Boy Advance emulator project in strict TypeScript targeting the original AGB-001 hardware. [Milestones](docs/PLAN.md) · [Hardware references and experiments](docs/TECHNICAL.md)
+A Game Boy Advance emulator project in strict TypeScript targeting the original AGB-001 hardware. [Release notes](docs/RELEASE.md) · [Controls](#try-the-controls) · [Milestones](docs/PLAN.md) · [Hardware references and experiments](docs/TECHNICAL.md)
 
-**Milestone 6** adds automatic cartridge saves, nine state slots and quick saves. The standalone emulator runs local GBA cartridges with video, stereo sound and keyboard, touch or controller input. [Playback results](docs/TECHNICAL.md#local-game-observations) and [save tests](docs/TECHNICAL.md#save-verification) cover the specific games and sequences checked. GB and GBC software remains with ts-GBC.
+**v1.0.0-rc.1** runs local GBA cartridges in one offline HTML file with stereo sound and keyboard, touch or controller input. It supports automatic cartridge saves, nine state slots and a session quick save. [Playback results](docs/TECHNICAL.md#local-game-observations) and [save tests](docs/TECHNICAL.md#save-verification) cover the specific games and sequences checked. GB and GBC software remains with ts-GBC.
 
 ![The indigo ts-GBA handheld with lighthouse pixel art and the emulator controls alongside](docs/console.jpg)
 
@@ -10,7 +10,7 @@ The portrait console keeps the 3:2 screen and places L and R on the front. The [
 
 ## Open the emulator
 
-Use Node.js 22 and npm. The initial build was checked with Node 22.22.1.
+Use Node.js 22 and npm. The release candidate was checked with Node 22.22.1.
 
 ```sh
 npm ci
@@ -18,7 +18,7 @@ npm run typecheck
 npm test
 ```
 
-Open `dist/ts-GBA.html` in a browser. This single offline file includes the app, standby art, font and font notice. `dist/app/index.html` contains the same page. To work on the source, run `npm run build:preview` and open `index.html`. Run `npm run build` to refresh both standalone files.
+Open `dist/ts-GBA.html` in a browser. This single offline file includes the app, standby art, font and dependency notices. `dist/app/index.html` contains the same page. To work on the source, run `npm run build:preview` and open `index.html`. Run `npm run build` to refresh both standalone files.
 
 Choose **Load ROM** or drop an uncompressed `.gba` file up to 32 MiB onto the page. The emulator reads the entire file locally, checks the header and entry point, then tries the first frame before replacing the current session. The browser uses direct cartridge entry. No BIOS or commercial game is included.
 
@@ -43,11 +43,17 @@ Loading a state restores working cartridge memory. If that differs from the curr
 
 A missing or conflicting save marker leaves cartridge saving unavailable. An EEPROM cartridge can take time to reveal its size. State slots remain available for both. With browser storage blocked, quick saves and raw file transfers still work.
 
+## Inside ts-GBA
+
+![The ARM7TDMI, Game Pak and memory connect to the LCD, keypad and sound hardware through a timed bus. Browser adapters handle presentation, input and persistent storage.](assets/gba-architecture.svg)
+
+The [machine clock](docs/TECHNICAL.md#machine-clock-and-ownership) advances in CPU cycles. The browser samples input, presents completed frames and schedules stereo audio. Host playback queues stay outside save states.
+
 ## Run the hardware probes
 
 Run `npm run trace` after installing dependencies. It starts in ARM state at `08000000`, branches into the program, writes and reads internal RAM, then switches to Thumb. After ten steps the next address is `080000DC` and the first two words of RAM contain 42 and 43. The [trace notes](docs/TECHNICAL.md#reading-the-trace) explain the pipeline.
 
-Run `npm run trace:timing` for the timer interrupt and DMA traces. Run `npm run vectors -- /path/to/gba-tests` for the optional [pinned ARM, Thumb, memory and BIOS readback checks](docs/TECHNICAL.md#external-checks). The generated probes need no external data. The [two boot profiles](docs/TECHNICAL.md#boot-profiles) cover direct cartridge entry and reset with a caller-supplied 16 KiB BIOS.
+Run `npm run trace:timing` for the timer interrupt and DMA traces. Run `npm run vectors -- /path/to/gba-tests` for the optional [11 pinned CPU, memory, BIOS readback, save and graphics checks](docs/TECHNICAL.md#external-checks). The generated probes need no external data. The [two boot profiles](docs/TECHNICAL.md#boot-profiles) cover direct cartridge entry and reset with a caller-supplied 16 KiB BIOS.
 
 Run `npm run trace:sound` to check the generated stereo sample order, native PCM digest and Direct Sound refill timing with and without HBlank DMA.
 
@@ -66,11 +72,12 @@ Slide around the D-pad for diagonals and hold other buttons at the same time. Th
 
 ## Tests and local media
 
+- `npm run verify:release` checks the [candidate and SHA-256 digests](docs/RELEASE.md#reproduce-the-package) using an installed Google Chrome. No external media is required.
 - `npm test` builds both pages and runs the Node tests using generated fixtures.
-- `npm run replay` checks 600 frames of Twin Peaks with and without host presentation.
-- `npm run check:saves` checks local cartridge and state round trips. Pass `-- /path/to/folder` to choose a different directory.
+- `npm run replay` checks 600 frames of Twin Peaks with and without host presentation, then repeats the movie from reset through generated test firmware.
+- `npm run check:saves` checks local cartridge and state round trips. Pass `-- --matrix /path/to/folder` to show game codes, revisions, digest prefixes and device sizes.
 - `npm run benchmark` measures 600 presentations after warm-up in offline Chrome. Pass `-- /path/to/game.gba` for a local cartridge.
-- `npm run play -- /path/to/game.gba` replays the [local AFZE or AMTP input sequence](docs/TECHNICAL.md#local-game-observations). Add `--sram` before the path to trace a separate idle boot.
+- `npm run play -- /path/to/game.gba` replays the [local AFZE or AMTP input sequence](docs/TECHNICAL.md#local-game-observations) and checks revision 0 frame hashes. Add `--sram` before the path to trace a separate idle boot.
 - `npm run test:browser` runs the offline playback and audio queue checks with an installed Google Chrome. Pass `-- --screenshot` to refresh the console screenshot.
 - `npm run inspect` optionally summarizes local `roms/` files. Pass `-- /path/to/folder` for a different directory. The [survey notes](docs/TECHNICAL.md#local-cartridge-survey) explain what these results mean.
 

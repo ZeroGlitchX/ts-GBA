@@ -1,6 +1,6 @@
 {
   "name": "ts-gba",
-  "version": "0.0.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "build:preview": "tsc && esbuild dist/main.js --bundle --target=es2022 --format=iife --outfile=dist/app.js",
     "build": "npm run build:preview && node scripts/build-app.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
+    "verify:release": "npm run typecheck && npm test && npm run scene && node tests/preview.mjs && node scripts/verify-release.mjs",
     "test:browser": "npm run build && node tests/preview.mjs",
     "scene": "node tests/scene.mjs",
     "check:saves": "tsc && node scripts/check-saves.mjs",

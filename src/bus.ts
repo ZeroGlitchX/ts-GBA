@@ -177,13 +177,14 @@ export class Bus {
 
     // Address is aligned before the physical access. ARM rotates only single loads.
     private access(address: number, width: Width, sequential: boolean, kind: Access, write?: number) {
-        // Game Pak SRAM is an 8-bit bus. Even a wide transfer drives only one byte.
-        // DMA cannot access SRAM. Those transfers follow the open bus path below.
-        if ((address >>> 25) === 7 && this.backup && this.backup.kind !== "EEPROM" && kind !== "dma-read" && kind !== "dma-write") {
+        // Only one byte is driven on the parallel backup bus. Without a chip,
+        // CPU reads see FF on both mirrors. DMA still takes the open bus path.
+        if ((address >>> 25) === 7 && kind !== "dma-read" && kind !== "dma-write") {
+            const chip = this.backup?.kind === "EEPROM" ? undefined : this.backup;
             const clocks = firstWait[this.io.waitcnt & 3];
             this.flush();
-            const value = write === undefined ? this.backup.read(address) : lane(write, address & (width / 8 - 1), 8);
-            if (write !== undefined) this.backup.write(address, value);
+            const value = write === undefined ? chip?.read(address) ?? 255 : lane(write, address & (width / 8 - 1), 8);
+            if (write !== undefined) chip?.write(address, value);
             this.observe?.({ cycle: this.cycles, clocks, kind, address: address >>> 0, value, width: 8, sequential: false });
             this.io.advance(clocks);
             return value * (width === 32 ? 0x01010101 : width === 16 ? 0x0101 : 1);
@@ -258,7 +259,7 @@ export class Bus {
     loadWord(address: number) { return rotate(this.access(address, 32, false, "read"), address); }
     loadHalf(address: number) {
         const data = this.access(address, 16, false, "read");
-        return (address >>> 25) === 7 && this.backup && this.backup.kind !== "EEPROM" ? data : rotate(data, address & 1);
+        return (address >>> 25) === 7 ? data : rotate(data, address & 1);
     }
     loadByte(address: number) { return this.access(address, 8, false, "read"); }
     loadSignedHalf(address: number) {

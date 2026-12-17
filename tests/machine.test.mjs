@@ -131,3 +131,18 @@ test("MidiKey2Freq reads the wave base frequency and honors fine pitch", () => {
         assert.equal(r[0], expected);
     }
 });
+
+test("a disconnected parallel save bus reads FF on both mirrors, independent of the opcode latch", () => {
+    for (const tag of ["", "EEPROM_V122"]) {
+        const machine = new Machine(Buffer.concat([fixture(), Buffer.from(tag)]));
+        const bus = machine.cpu.bus;
+        for (const address of [0x0e000000, 0x0f000000]) {
+            bus.storeByte(address, 0x42);
+            assert.equal(bus.loadByte(address), 0xff);
+            assert.equal(bus.loadHalf(address + 1), 0xffff);
+            assert.equal(bus.loadWord(address), 0xffffffff);
+        }
+        assert.equal(machine.backup?.revision ?? 0, 0);
+        assert.equal(bus.loadWord(0x01000000), 0); // ordinary unmapped memory still sees the last fetch
+    }
+});

@@ -1,0 +1,55 @@
+# ts-GBA v1.0.0-rc.1
+
+Local release candidate for the original Game Boy Advance (AGB-001). [Controls](../README.md#try-the-controls) · [Save guide](../README.md#save-progress) · [Architecture diagram](../assets/gba-architecture.svg)
+
+## What to try
+
+Open `ts-GBA.html` offline and load an uncompressed `.gba` cartridge up to 32 MiB. The portrait console supports keyboard, touch and configurable controllers. It plays stereo sound and displays the native 240 × 160 image in Pixel, Smooth or LCD mode.
+
+The browser stores SRAM, flash and EEPROM progress separately from nine state slots. F5 and F8 use one in-memory quick save. Restoring a state with different cartridge data suspends automatic writes to protect your existing progress. Export a `.sav` before clearing browser data or changing origins.
+
+This candidate fixes reads from the two parallel save address ranges on boards without a parallel chip. They now return `FF` per byte. The [no-save test](TECHNICAL.md#external-checks) exposed the issue.
+
+## Reproduce the package
+
+The checked environment used Node.js 22.22.1, npm 9.2.0 and Google Chrome 159.0.8154.58 on Linux x64. Install Chrome separately for the offline browser tests. Start in a clean checkout with no local cartridges or firmware.
+
+```sh
+npm ci
+npm run verify:release
+(cd dist && sha256sum -c SHA256SUMS)
+```
+
+The command type-checks the core and app, builds the emulator, runs Node and offline browser checks, generates the fixture, verifies the notices and compares the artifacts with the SHA-256 values below. In a Git checkout it also flags unexpected tracked or unignored paths for review. A successful run writes `dist/SHA256SUMS`. For ordinary development use `npm test` without the release digest check.
+
+| File in `dist/` | Bytes | Purpose |
+| --- | ---: | --- |
+| `ts-GBA.html` | 145,070 | Standalone emulator. `app/index.html` is byte-identical. |
+| `Twin-Peaks.gba` | 82,944 | Optional [generated cartridge](../tests/scene.mjs). Start selects night, Reset recalls it and B returns to day. |
+
+```text
+a872079ddf3f4d9abd2169574f4c36da5ea861efc35af68a7ea0421fd1fac24c  ts-GBA.html
+63a9d0f7b3b9e79d08c69a047500db0439cd1df53443ee857fc52408bac69ec4  Twin-Peaks.gba
+```
+
+## Verification
+
+| Check | Result |
+| --- | --- |
+| Clean install | 105 tests passed. The development and standalone pages passed offline Chrome checks. The clean build reproduced both files above. |
+| [Boot profiles](TECHNICAL.md#generated-scene-replay) | Direct entry and reset through generated test firmware produced matching native video and stereo PCM for 600 frames. The reset run restored a state inside the Halt handler. |
+| [Optional public tests](TECHNICAL.md#external-checks) | All 11 selected images passed from jsmolka/gba-tests revision `a7113b67e63f83a9b321696ddd7042ccfad6c881` using direct entry. |
+| [Optional local games](TECHNICAL.md#save-verification) | 81/81 short startup and state replays passed. Cartridge data matched for all 67 devices with known sizes. The two [revision 0 input movies](TECHNICAL.md#local-game-observations) matched five frame hashes. |
+| [Offline timing](TECHNICAL.md#browser-frame-budget) | Three runs of 600 presentations on the reference host recorded no dropped presentations or audio underruns. |
+
+## Known limits
+
+The browser uses direct cartridge entry. Firmware calls and some timing are approximate. The reset tests use original test code. Commercial BIOS boot, board timing, physical rumble and full-game compatibility remain unverified. [Timing limits](TECHNICAL.md#accuracy-limits) and [cartridge details](TECHNICAL.md#cartridge-devices) describe the remaining differences. Link play, e-Reader, RTC and specialized sensors are outside this profile.
+
+The standalone page contains no game, BIOS or external test binaries. The fixture is optional. Keep private media, saves and local test logs out of distributions.
+
+## Credits
+
+- The ts-GBA project supplies the console, lighthouse art, diagram, Twin Peaks and reset fixture. The shell and controls follow the ts-SNES design.
+- The Press Start 2P Project Authors provide [Press Start 2P](../assets/press-start-2p-LICENSE.txt) under the SIL Open Font License 1.1. Dmitry Chestnykh's [fast-sha256](https://github.com/dchest/fast-sha256-js) 1.3.0 provides cartridge identities and save checksums. Both notices are embedded in the standalone HTML.
+- The [hardware notebook](TECHNICAL.md#sources-and-scope) credits the Nintendo and Arm manuals, Martin Korth's GBATEK and independent emulator research. [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests/tree/a7113b67e63f83a9b321696ddd7042ccfad6c881) supplies the optional external programs.
