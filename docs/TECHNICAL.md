@@ -333,6 +333,12 @@ DMA3 request lengths 9/73 and 17/81 reveal the EEPROM size. A read response span
 
 The local Drill Dozer image (V49E) wrote direction `0B` at `080000C6` and data `03` at `080000C4` during a 720-frame startup trace. The V49 board models the data, direction and read-enable ports. The [rumble notes](https://mgba-emu.github.io/gbatek/) identify the game and document bit 3 on another rumble board. Using output bit 3 here is an assumption. A generated test drives that bit and a compatible selected pad receives short vibration requests. Hardware pin behavior and physical feedback remain unverified. No RTC signature was present in this sample.
 
+### Password games
+
+Contra Advance and Contra Hard Spirits use [stage passwords](https://strategywiki.org/wiki/Contra_III%3A_The_Alien_Wars/Codes_and_passwords#Game_Boy_Advance). For the [AAWP, AAWE and AAWJ cartridge codes](https://gbhwdb.gekkio.fi/cartridges/gba.html), the loader recognizes password play when no save library marker is present. A detected chip takes priority. Conflicting markers and unrelated unidentified cartridges keep the unknown-device warning.
+
+The AAWP revision 0 cartridge reached **1 Player → Continue Game → Password**. Offline Chrome restored identical pixels on that screen from a persistent slot after a page reload and from a quick save. No battery record was created. The slot format still records a zero device ID, so an RC2 slot for the same image loaded and serialized byte for byte. The other regions were checked with generated headers.
+
 ### State and storage boundaries
 
 [Machine](../src/machine.ts) hashes the exact raw image view using SHA-256. No filename, parent buffer, path or file timestamp enters the key. The loader accepts raw `.gba` images, so bytes within that view, including padding, remain significant. A [versioned binary record](../src/state.ts) binds a checksum to the game, record kind, length, save device and capacity. A slot adds host byte order and a direct-service revision or the digest of the supplied firmware. The layout contains no ROM, BIOS, audio queue, browser callback or file-supplied object keys.

@@ -1,9 +1,9 @@
 // Generated header and idle branch. No commercial data, logo, or firmware.
-export function fixture(name = "LIGHTHOUSE") {
+export function fixture(name = "LIGHTHOUSE", code = "TSTE") {
     const data = Buffer.alloc(256);
     data.writeUInt32LE(0xea00002e);
     data.write(name, 0xa0, 12, "ascii");
-    data.write("TSTE", 0xac, "ascii");
+    data.write(code, 0xac, 4, "ascii");
     data[0xb2] = 0x96;
     data[0xbc] = 2;
     data[0xbd] = -data.subarray(0xa0, 0xbd).reduce((a, b) => a + b, 0x19);

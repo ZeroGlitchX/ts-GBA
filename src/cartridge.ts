@@ -33,7 +33,7 @@ export function previewHeader(data: Uint8Array, size: number) {
     return info;
 }
 
-export type Backup = "SRAM" | "EEPROM" | "Flash" | "Unknown";
+export type Backup = "SRAM" | "EEPROM" | "Flash";
 
 // Scan the complete image for versioned library signatures without converting a
 // 32 MiB ROM to a string. Conflicting signatures cannot identify a save device.
@@ -48,7 +48,7 @@ function backupType(image: Uint8Array) {
         if (found && found !== current) return "Unknown";
         found = current;
     }
-    return found ?? "Unknown";
+    return found;
 }
 
 export function inspectImage(bytes: Uint8Array, expectedSize = bytes.length) {
@@ -58,8 +58,11 @@ export function inspectImage(bytes: Uint8Array, expectedSize = bytes.length) {
     if (!info.branch) throw new Error("Cartridge entry must branch into the supplied ROM.");
     if (!info.complement) throw new Error("Header complement mismatch. Check the cartridge file.");
     const tag = backupType(bytes);
-    const backup: Backup = tag.startsWith("FLASH") ? "Flash" : tag === "SRAM" ? "SRAM"
-        : tag === "EEPROM" ? "EEPROM" : "Unknown";
+    // Contra Advance / Contra Hard Spirits uses passwords. Only apply this
+    // fallback without a marker. Real or conflicting tags take precedence.
+    const passwords = tag === undefined && /^AAW[EPJ]$/.test(info.code);
+    const backup: Backup | "Password" | "Unknown" = tag?.startsWith("FLASH") ? "Flash"
+        : tag === "SRAM" || tag === "EEPROM" ? tag : passwords ? "Password" : "Unknown";
     const capacity = tag === "FLASH1M" ? 131072 : backup === "Flash" ? 65536
         : backup === "SRAM" ? 32768 : backup === "EEPROM" ? 8192 : 0;
     return { ...info, backup, capacity };

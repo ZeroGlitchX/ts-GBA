@@ -14,7 +14,9 @@ function record(m: Machine, kind: Kind, length: number, input?: Uint8Array, vers
     const meta = new Uint8Array(header);
     const slot = kind === "slot";
     meta.set([0x41, 0x47, 0x42, 0x53, version, slot ? 1 : 2, slot ? endian : 0,
-        ["Unknown", "SRAM", "Flash", "EEPROM"].indexOf(m.info.backup)]);
+        // Slots identify the physical chip. Both password and unknown boards
+        // retain the original no-chip ID, including slots saved before RC3.
+        [undefined, "SRAM", "Flash", "EEPROM"].indexOf(m.backup?.kind)]);
     const view = new DataView(meta.buffer);
     view.setUint32(8, size, true);
     view.setUint32(12, m.info.capacity, true);

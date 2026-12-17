@@ -30,13 +30,15 @@ export function setupProgress(restore: (machine: Machine) => void, focus: () => 
         for (const item of slots.options) {
             item.textContent = "Slot " + item.value + (saves?.slots.has(Number(item.value)) ? " ✓" : "");
         }
-        element("battery").hidden = !chip;
+        const passwords = machine?.info.backup === "Password";
+        element("battery").hidden = !chip && !passwords;
+        download.hidden = upload.hidden = !chip;
         download.disabled = busy || !chip?.size;
         upload.disabled = busy || !chip;
-        label.textContent = chip ? chip.kind + (chip.size ? " · " +
+        label.textContent = passwords ? "In-game passwords · Save states" : chip ? chip.kind + (chip.size ? " · " +
             (chip.size < 1024 ? chip.size + " B" : (chip.size >> 10) + " KiB") : "") : "";
         const notices = [machine && !machine.info.fixed ? "Nonstandard header." : "",
-            machine && !chip ? "Save device unknown. Cartridge saves are unavailable." : "", saves?.warning];
+            machine?.info.backup === "Unknown" ? "Save device unknown. Cartridge saves are unavailable." : "", saves?.warning];
         warning.textContent = notices.filter(Boolean).join(" ");
         warning.hidden = !warning.textContent;
     }

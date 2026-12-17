@@ -19,7 +19,7 @@ for (const file of readdirSync(dir).filter(name => /\.gba$/i.test(name))) {
         const record = saveState(m);
         const copy = loadState(m, record);
         assert.ok(Buffer.from(saveState(copy)).equals(record), "State round trip mismatch");
-        const type = m.info.backup + " " + (m.backup?.size || "undetermined");
+        const type = m.backup ? m.backup.kind + " " + (m.backup.size || "undetermined") : m.info.backup;
         counts[type] = (counts[type] ?? 0) + 1;
         if (m.backup?.size) {
             const fresh = m.fresh();

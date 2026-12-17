@@ -91,6 +91,6 @@ The [original trace](TECHNICAL.md#reading-the-trace) remains a regression test f
 
 **Verified** — The v1.0.0-rc.1 package reproduced the standalone page and fixture from a clean install. The [architecture diagram](../assets/gba-architecture.svg), [controls](../README.md#try-the-controls), [credits](RELEASE.md#credits) and digests accompany the candidate. The [two boot profiles](TECHNICAL.md#generated-scene-replay) matched for 600 frames. All 11 pinned programs, 81 short local replays and five gameplay checkpoints passed.
 
-**Follow-up** — [v1.0.0-rc.2](RELEASE.md) fixes a [nested interrupt stall](TECHNICAL.md#nested-interrupts) during Contra Advance startup. Four additional checkpoints cover its title and first level.
+**Follow-up** — v1.0.0-rc.2 fixes a [nested interrupt stall](TECHNICAL.md#nested-interrupts) during Contra Advance startup. Four additional checkpoints cover its title and first level. [RC3](RELEASE.md) recognizes the password system and preserves existing state slots.
 
 **Distribution** — The candidate is local. After publication, verify the downloaded files against the [recorded SHA-256 values](RELEASE.md#reproduce-the-package).

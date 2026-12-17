@@ -2,7 +2,7 @@
 
 A Game Boy Advance emulator project in strict TypeScript targeting the original AGB-001 hardware. [Release notes](docs/RELEASE.md) · [Controls](#try-the-controls) · [Milestones](docs/PLAN.md) · [Hardware references and experiments](docs/TECHNICAL.md)
 
-**v1.0.0-rc.2** runs local GBA cartridges in one offline HTML file with stereo sound and keyboard, touch or controller input. It supports automatic cartridge saves, nine state slots and a session quick save. [Playback results](docs/TECHNICAL.md#local-game-observations) and [save tests](docs/TECHNICAL.md#save-verification) cover the specific games and sequences checked. GB and GBC software remains with ts-GBC.
+**v1.0.0-rc.3** runs local GBA cartridges in one offline HTML file with stereo sound and keyboard, touch or controller input. It supports automatic cartridge saves, nine state slots and a session quick save. [Playback results](docs/TECHNICAL.md#local-game-observations) and [save tests](docs/TECHNICAL.md#save-verification) cover the specific games and sequences checked. GB and GBC software remains with ts-GBC.
 
 ![The indigo ts-GBA handheld with lighthouse pixel art and the emulator controls alongside](docs/console.jpg)
 
@@ -41,7 +41,9 @@ Use the game's own save command as usual. SRAM, flash and EEPROM data persist in
 
 Loading a state restores working cartridge memory. If that differs from the current progress, automatic writes stop to protect the existing save. Keep playing in a state slot or export the restored .sav. Eject and reopen for your original progress. Importing a raw save asks for confirmation and restarts the cartridge. Raw files contain no game identity, so check the game and revision before importing.
 
-The current build reads state slots from the first release candidate. New slots require this build or later. If you saved Contra Advance on a black screen, use **Reset** to start it again.
+Contra Advance uses [in-game passwords](docs/TECHNICAL.md#password-games). Choose **1 Player → Continue Game** to enter a password. You can also use the nine state slots or F5 and F8. This game has no `.sav` file to import or export.
+
+The current build reads slots from RC1 and RC2. New slots require RC2 or later. If you saved Contra Advance on a black screen in RC1, use **Reset** to start it again.
 
 A missing or conflicting save marker leaves cartridge saving unavailable. An EEPROM cartridge can take time to reveal its size. State slots remain available for both. With browser storage blocked, quick saves and raw file transfers still work.
 

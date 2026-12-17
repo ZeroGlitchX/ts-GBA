@@ -1,8 +1,12 @@
-# ts-GBA v1.0.0-rc.2
+# ts-GBA v1.0.0-rc.3
 
 Local release candidate for the original Game Boy Advance (AGB-001). [Controls](../README.md#try-the-controls) · [Save guide](../README.md#save-progress) · [Architecture diagram](../assets/gba-architecture.svg)
 
-## Contra Advance startup fix
+## Contra Advance passwords
+
+RC3 recognizes [Contra Advance's password system](TECHNICAL.md#password-games) and shows **In-game passwords · Save states**. Use **1 Player → Continue Game** for passwords. The nine slots and quick save still work. The save format is unchanged from RC2.
+
+## RC2 startup fix
 
 A nested interrupt could put the CPU to sleep before the interrupted handler finished. This blocked Contra Advance on a black screen. The [direct-entry fix](TECHNICAL.md#nested-interrupts) lets the handler finish before checking the pending BIOS wait. The title, Level 1, movement and firing were verified in the standalone page with AAWP revision 0.
 
@@ -30,11 +34,11 @@ The command type-checks the core and app, builds the emulator, runs Node and off
 
 | File in `dist/` | Bytes | Purpose |
 | --- | ---: | --- |
-| `ts-GBA.html` | 145,368 | Standalone emulator. `app/index.html` is byte-identical. |
+| `ts-GBA.html` | 145,533 | Standalone emulator. `app/index.html` is byte-identical. |
 | `Twin-Peaks.gba` | 82,944 | Optional [generated cartridge](../tests/scene.mjs). Start selects night, Reset recalls it and B returns to day. |
 
 ```text
-57f7c54abd5083db79daf84b388836ab7fe9563acb511e1127d1253d7b1415c8  ts-GBA.html
+558f915b3189639b15e287bc52949fd20b617aeffe9e41f1253b03558ea7037c  ts-GBA.html
 63a9d0f7b3b9e79d08c69a047500db0439cd1df53443ee857fc52408bac69ec4  Twin-Peaks.gba
 ```
 
@@ -42,10 +46,10 @@ The command type-checks the core and app, builds the emulator, runs Node and off
 
 | Check | Result |
 | --- | --- |
-| Clean install | 107 tests passed. The development and standalone pages passed offline Chrome checks. The clean build reproduced both files above. |
+| Clean install | 108 tests passed. The development and standalone pages passed offline Chrome checks. The clean build reproduced both files above. |
 | [Boot profiles](TECHNICAL.md#generated-scene-replay) | Direct entry and reset through generated test firmware produced matching native video and stereo PCM for 600 frames. The reset run restored a state inside the Halt handler. |
 | [Optional public tests](TECHNICAL.md#external-checks) | All 11 selected images passed from jsmolka/gba-tests revision `a7113b67e63f83a9b321696ddd7042ccfad6c881` using direct entry. |
-| [Optional local games](TECHNICAL.md#save-verification) | 81/81 short startup and state replays passed. Cartridge data matched for all 67 devices with known sizes. The three [revision 0 input movies](TECHNICAL.md#local-game-observations) matched nine frame hashes. |
+| [Optional local games](TECHNICAL.md#save-verification) | 81/81 short startup and state replays passed. Cartridge data matched for all 67 devices with known sizes. The [AAWP replay](TECHNICAL.md#local-game-observations) matched all four checkpoints. The password screen matched after saving, ejecting, reloading and restoring in offline Chrome. |
 | [RC1 timing baseline](TECHNICAL.md#browser-frame-budget) | Three runs of 600 presentations on the reference host recorded no dropped presentations or audio underruns. |
 
 ## Known limits

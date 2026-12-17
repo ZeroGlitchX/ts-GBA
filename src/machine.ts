@@ -20,7 +20,8 @@ export class Machine {
         const digest = (data: Uint8Array) => Array.from(hash(data), b => b.toString(16).padStart(2, "0")).join("");
         this.identity = digest(image);
         this.firmware = bios ? digest(bios) : "direct-v1";
-        if (this.info.capacity) this.backup = new BackupChip(this.info.backup, this.info.capacity);
+        const { backup, capacity } = this.info;
+        if (backup !== "Unknown" && backup !== "Password") this.backup = new BackupChip(backup, capacity);
         this.cpu = this.boot();
     }
 

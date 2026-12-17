@@ -38,6 +38,19 @@ test("only unambiguous SRAM markers allocate session memory", () => {
     }
 });
 
+test("Contra uses passwords only when the cartridge has no save markers", () => {
+    for (const code of ["AAWP", "AAWE", "AAWJ"]) {
+        const m = new Machine(fixture("PASSWORD", code));
+        assert.equal(m.info.backup, "Password");
+        assert.equal(m.info.capacity, 0);
+        assert.equal(m.backup, undefined);
+    }
+    const withTag = tag => new Machine(Buffer.concat([fixture("TEST", "AAWP"), Buffer.from(tag)]));
+    assert.equal(withTag("SRAM_V111").backup.kind, "SRAM");
+    assert.equal(withTag("SRAM_V111 FLASH_V120").info.backup, "Unknown");
+    assert.equal(new Machine(fixture("CONTRAADVANC", "AAWX")).info.backup, "Unknown");
+});
+
 test("SRAM mirrors repeat one bus byte and charge one WAITCNT transfer", () => {
     const events = [];
     const sram = new Uint8Array(32768);
