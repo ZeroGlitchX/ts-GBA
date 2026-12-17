@@ -45,7 +45,7 @@ The [original trace](TECHNICAL.md#reading-the-trace) remains a regression test f
 
 **Verified** — The [graphics tests](TECHNICAL.md#native-graphics) matched 38,400 pixel values and a separate expected frame hash for each mode. HBlank DMA held a single bright row at 73 through 600 frames. A separate VCOUNT interrupt test changed the backdrop at row 76. The four pinned programs each drew the expected mode 4 result screen. Type checks, 68 local tests and both offline Chrome entry points passed.
 
-**Try it** — Open the [standalone build](../README.md#open-the-emulator), choose **Try demo** and rotate [Orbit](orbit.png) with L/R or Q/W. The demo drives video and keypad registers directly, with audio added in Milestone 4. Exact hardware contention and register latch delays remain open.
+**Regression coverage** — The original [Orbit](orbit.png) scene remains a headless video, keypad and sound test. Milestone 6 removed its browser launcher. Exact hardware contention and register latch delays remain open.
 
 ## 4. Produce timed sound
 
@@ -56,7 +56,7 @@ The [original trace](TECHNICAL.md#reading-the-trace) remains a regression test f
 
 **Verified** — The [sound probes](TECHNICAL.md#timed-sound) matched 65 stereo frames and a separate four-note pulse sequence. DMA0 delayed all four sound writes by eight clocks. The Chrome queue dropped to zero while hidden and stayed within 80 ms after return. Pause, reset, audio suspension, eject and valid replacement cleared playback. All 82 local tests, four pinned external programs and both offline Chrome pages passed.
 
-**Try it** — Press **Test** beside Volume for alternating stereo notes. Choose **Try demo** for Orbit’s pulse melody and wave bass. Hold L/R or Q/W to hear the noise channel. Speaker output and exact analog behavior remain unverified.
+**Try it** — Press **Test** beside Volume for alternating stereo notes. Speaker output and exact analog behavior remain unverified.
 
 ## 5. Play a complete scene
 
@@ -73,10 +73,14 @@ The [original trace](TECHNICAL.md#reading-the-trace) remains a regression test f
 
 ## 6. Preserve progress and extend Game Paks
 
-- [ ] Identify the game by normalized content. Implement flash IDs, programming, erase and bank selection plus serial EEPROM sizes and DMA transfers. Keep unknown devices explicit. Add GPIO, RTC and rumble as evidence warrants.
-- [ ] Persist cartridge saves separately from nine versioned slots and a session quick save. Include pipeline, peripheral latches, pending events and firmware identity. Validate the entire snapshot before mutation. Surface storage errors.
+- [x] Identify the game by normalized content. Implement flash IDs, programming, erase and bank selection plus serial EEPROM sizes and DMA transfers. Keep unknown devices explicit. Add GPIO, RTC and rumble as evidence warrants.
+- [x] Persist cartridge saves separately from nine versioned slots and a session quick save. Include pipeline, peripheral latches, pending events and firmware identity. Validate the entire snapshot before mutation. Surface storage errors.
 
 **Exit** — Export and recover a save for each supported type. Restore mid-DMA and match a 600-frame replay. Refuse corrupt, wrong-game and incompatible states without changing live data. An older state cannot silently overwrite newer battery progress.
+
+**Verified** — [Save and restore tests](TECHNICAL.md#save-verification) cover SRAM, two flash capacities, both EEPROM sizes, GPIO, mid-DMA replay, damaged records, firmware mismatch, storage failure and rollback protection. All 81 local cartridges completed the 120-frame startup and state check. The browser retained the 64 KiB Advance Wars save after eject and reload and restored the exact paused frame.
+
+**Scope** — The V49 cartridge provides evidence for GPIO rumble. Physical feedback is unverified. No local image had an RTC library marker, so RTC remains deferred. Unidentified save devices stay explicit.
 
 ## 7. Verify and package
 

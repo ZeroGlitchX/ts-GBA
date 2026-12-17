@@ -46,7 +46,7 @@ class Dma {
     configure(value: number) {
         const enable = !(this.control & 0x8000) && (value & 0x8000);
         this.control = value & (this.index === 3 ? 0xffe0 : 0xf7e0);
-        if (!(value & 0x8000)) this.active = false;
+        if (!(value & 0x8000)) this.active = this.started = false;
         if (enable) {
             this.from = this.source & -this.width;
             this.to = this.destination & -this.width;
@@ -74,7 +74,7 @@ class Dma {
         this.from += this.width * (rom || src === 0 ? 1 : src === 1 ? -1 : 0);
         this.to += this.width * (dst === 2 ? 0 : dst === 1 ? -1 : 1);
         if (--this.remaining) return 0;
-        this.active = false;
+        this.active = this.started = false;
         if (this.timing && (this.control & 0x200)) {
             if (dst === 3) this.to = this.destination & -this.width;
         } else {

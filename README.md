@@ -2,7 +2,7 @@
 
 A Game Boy Advance emulator project in strict TypeScript targeting the original AGB-001 hardware. [Milestones](docs/PLAN.md) · [Hardware references and experiments](docs/TECHNICAL.md)
 
-**Milestone 5** runs local GBA cartridges with video, stereo sound and keyboard, touch or controller input. The first tested games are F-Zero Maximum Velocity and Metroid Fusion. [Playback results and limits](docs/TECHNICAL.md#cartridge-playback) cover the exact sequences tested. GB and GBC software remains with ts-GBC.
+**Milestone 6** adds automatic cartridge saves, nine state slots and quick saves. The standalone emulator runs local GBA cartridges with video, stereo sound and keyboard, touch or controller input. [Playback results](docs/TECHNICAL.md#local-game-observations) and [save tests](docs/TECHNICAL.md#save-verification) cover the specific games and sequences checked. GB and GBC software remains with ts-GBC.
 
 ![The indigo ts-GBA handheld with lighthouse pixel art and the emulator controls alongside](docs/console.jpg)
 
@@ -22,19 +22,26 @@ Open `dist/ts-GBA.html` in a browser. This single offline file includes the app,
 
 Choose **Load ROM** or drop an uncompressed `.gba` file up to 32 MiB onto the page. The emulator reads the entire file locally, checks the header and entry point, then tries the first frame before replacing the current session. The browser uses direct cartridge entry. No BIOS or commercial game is included.
 
-**Start** goes to the game. **Pause** freezes the machine and clears pending sound. **Reset** restarts the cartridge and keeps its session SRAM. **Eject**, loading another cartridge or reloading the page clears SRAM. Flash, EEPROM, persistent saves and save states are planned for Milestone 6.
+**Start** goes to the game. **Pause** freezes the machine and clears pending sound. **Reset** restarts the game with the same cartridge data. **Eject** returns to the lighthouse.
 
 ### Play the test cartridge
 
 Run `npm run scene` and open `dist/Twin-Peaks.gba` in the emulator. Press **Start** for night, then **Reset** to see the night sky return from SRAM. Press **B** to bring back daylight. This short ARM program exercises the cartridge path without any external media.
 
-## Try Orbit
+## Save progress
 
-![Native frame from Orbit with a survey craft, a blue moon and a ringed planet](docs/orbit.png)
+Use the game's own save command as usual. SRAM, flash and EEPROM data persist in this browser's IndexedDB. The emulator identifies a game by the contents of the raw cartridge, so renaming it keeps its progress. Browser profiles and origins have separate storage. Export a backup before moving the page or clearing site data.
 
-When the cartridge slot is empty, choose **Try demo**. Hold **L** or **R** on the console or controller, or **Q** or **W** on a keyboard, to rotate the starfield. Listen for the alternating stereo melody, wave bass and a soft thruster effect while turning. Pause stops the scene and audio, Reset restarts both and Eject restores the lighthouse. Opening a valid cartridge starts the game in place of Orbit.
+| Action | Control |
+| --- | --- |
+| Save a state | Select a slot and click **Save**, or press **Shift + 1–9** |
+| Load a state | Select a filled slot and click **Load**, or press **1–9** |
+| Quick save / load | **F5 / F8** until eject, replacement or reload |
+| Back up or restore cartridge data | **Export .sav / Import .sav** beside the save device |
 
-The [graphics notes](docs/TECHNICAL.md#native-graphics) cover the affine background, object layer, scanline timing and frame tests. The demo drives the emulated LCD, keypad and [sound registers](docs/TECHNICAL.md#timed-sound) directly. It needs no game file or BIOS.
+Loading a state restores working cartridge memory. If that differs from the current progress, automatic writes stop to protect the existing save. Keep playing in a state slot or export the restored .sav. Eject and reopen for your original progress. Importing a raw save asks for confirmation and restarts the cartridge. Raw files contain no game identity, so check the game and revision before importing.
+
+A missing or conflicting save marker leaves cartridge saving unavailable. An EEPROM cartridge can take time to reveal its size. State slots remain available for both. With browser storage blocked, quick saves and raw file transfers still work.
 
 ## Run the hardware probes
 
@@ -61,9 +68,10 @@ Slide around the D-pad for diagonals and hold other buttons at the same time. Th
 
 - `npm test` builds both pages and runs the Node tests using generated fixtures.
 - `npm run replay` checks 600 frames of Twin Peaks with and without host presentation.
+- `npm run check:saves` checks local cartridge and state round trips. Pass `-- /path/to/folder` to choose a different directory.
 - `npm run benchmark` measures 600 presentations after warm-up in offline Chrome. Pass `-- /path/to/game.gba` for a local cartridge.
 - `npm run play -- /path/to/game.gba` replays the [local AFZE or AMTP input sequence](docs/TECHNICAL.md#local-game-observations). Add `--sram` before the path to trace a separate idle boot.
-- `npm run test:browser` runs the offline playback and audio queue checks with an installed Google Chrome. Pass `-- --screenshot` to refresh the console and Orbit screenshots.
+- `npm run test:browser` runs the offline playback and audio queue checks with an installed Google Chrome. Pass `-- --screenshot` to refresh the console screenshot.
 - `npm run inspect` optionally summarizes local `roms/` files. Pass `-- /path/to/folder` for a different directory. The [survey notes](docs/TECHNICAL.md#local-cartridge-survey) explain what these results mean.
 
-The lighthouse is original 240 × 160 pixel art. [Press Start 2P](assets/press-start-2p-LICENSE.txt) is distributed under the SIL Open Font License 1.1. The console and input setup follow the ts-SNES interface conventions. This checkout builds independently.
+The offline build uses [fast-sha256](https://www.npmjs.com/package/fast-sha256) 1.3.0 for game identities and save checksums. The lighthouse is original 240 × 160 pixel art. [Press Start 2P](assets/press-start-2p-LICENSE.txt) is distributed under the SIL Open Font License 1.1. The console and input setup follow the ts-SNES interface conventions. This checkout builds independently.

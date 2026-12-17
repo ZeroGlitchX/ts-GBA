@@ -1,4 +1,5 @@
 import { maxRomSize } from "./cartridge.js";
+import { BackupChip } from "./backup.js";
 import { Io } from "./io.js";
 
 export const gamePakBase = 0x08000000;
@@ -55,9 +56,24 @@ export class Bus {
     private buffered = 0;
     private progress = 0;
 
+    readonly backup?: BackupChip;
+    private readonly serialBase: number;
+    private lastDma = -1;
+    private readonly motor: boolean;
+    private pins = 0;
+    private direction = 0;
+    private readable = false;
+
+    get rumble() { return !!(this.direction & this.pins & 8); }
+
     constructor(image: Uint8Array, private readonly observe?: BusObserver, bios: Uint8Array = new Uint8Array(0x4000),
-                readonly sram?: Uint8Array) {
-        if (sram && sram.length !== 0x8000) throw new RangeError("SRAM must be 32 KiB");
+                chip?: Uint8Array | BackupChip) {
+        if (chip instanceof Uint8Array && chip.length !== 0x8000) throw new RangeError("SRAM must be 32 KiB");
+        this.backup = chip instanceof Uint8Array ? new BackupChip("SRAM", 32768, chip) : chip;
+        this.serialBase = this.backup?.kind !== "EEPROM" ? 0x10000000
+            : image.length > 0x1000000 ? 0x0dffff00 : 0x0d000000;
+        // V49 is the Drill Dozer cartridge. Other ROMs retain ordinary data here.
+        this.motor = image[0xac] === 0x56 && image[0xad] === 0x34 && image[0xae] === 0x39;
         if (!image.length || image.length > maxRomSize) throw new RangeError("Invalid Game Pak size");
         if (bios.length !== 0x4000) throw new RangeError("BIOS must be exactly 16 KiB");
         this.rom = new DataView(image.buffer, image.byteOffset, image.byteLength);
@@ -110,8 +126,20 @@ export class Bus {
 
     private romHalf(address: number, sequential: boolean, kind: Access, write?: number) {
         const offset = address & 0x1ffffff;
-        const value = write ?? (offset + 1 < this.rom.byteLength ? this.rom.getUint16(offset, true)
+        let value = write ?? (offset + 1 < this.rom.byteLength ? this.rom.getUint16(offset, true)
             : (address >>> 1) & 0xffff);
+        if (address >= this.serialBase) {
+            if (write === undefined) value = this.backup!.serialOut(this.cycles, kind === "dma-read" && this.lastDma === 3);
+            else if (kind === "dma-write" && this.lastDma === 3) this.backup!.serialIn(write, this.cycles);
+        } else if (this.motor && offset >= 0xc4 && offset <= 0xc8) {
+            if (write !== undefined) {
+                if (offset === 0xc4) this.pins = write & this.direction;
+                if (offset === 0xc6) this.direction = write & 15;
+                if (offset === 0xc8) this.readable = !!(write & 1);
+            } else if (this.readable) {
+                value = offset === 0xc4 ? this.pins & this.direction : offset === 0xc6 ? this.direction : 1;
+            }
+        }
         const burst = sequential && !!(address & 0x1ffff);
         const prefetch = kind === "fetch" && !!(this.io.waitcnt & 0x4000);
         if (!prefetch || address !== this.head || !sequential) this.flush();
@@ -151,12 +179,11 @@ export class Bus {
     private access(address: number, width: Width, sequential: boolean, kind: Access, write?: number) {
         // Game Pak SRAM is an 8-bit bus. Even a wide transfer drives only one byte.
         // DMA cannot access SRAM. Those transfers follow the open bus path below.
-        if ((address >>> 25) === 7 && this.sram && kind !== "dma-read" && kind !== "dma-write") {
+        if ((address >>> 25) === 7 && this.backup && this.backup.kind !== "EEPROM" && kind !== "dma-read" && kind !== "dma-write") {
             const clocks = firstWait[this.io.waitcnt & 3];
             this.flush();
-            const offset = address & 0x7fff;
-            const value = write === undefined ? this.sram[offset] : lane(write, address & (width / 8 - 1), 8);
-            if (write !== undefined) this.sram[offset] = value;
+            const value = write === undefined ? this.backup.read(address) : lane(write, address & (width / 8 - 1), 8);
+            if (write !== undefined) this.backup.write(address, value);
             this.observe?.({ cycle: this.cycles, clocks, kind, address: address >>> 0, value, width: 8, sequential: false });
             this.io.advance(clocks);
             return value * (width === 32 ? 0x01010101 : width === 16 ? 0x0101 : 1);
@@ -231,7 +258,7 @@ export class Bus {
     loadWord(address: number) { return rotate(this.access(address, 32, false, "read"), address); }
     loadHalf(address: number) {
         const data = this.access(address, 16, false, "read");
-        return address >>> 25 === 7 && this.sram ? data : rotate(data, address & 1);
+        return (address >>> 25) === 7 && this.backup && this.backup.kind !== "EEPROM" ? data : rotate(data, address & 1);
     }
     loadByte(address: number) { return this.access(address, 8, false, "read"); }
     loadSignedHalf(address: number) {
@@ -245,26 +272,29 @@ export class Bus {
     storeByte(address: number, value: number) { this.access(address, 8, false, "write", value & 0xff); }
 
     // Re-arbitrate after each unit so a higher priority LCD request can interrupt a burst.
-    serviceDma() {
+    serviceDma(units = 0x10000) {
         let channel = this.io.nextDma();
         if (!channel) return false;
         this.flush();
-        let previous;
         // Self-rearming channels can keep each other busy. Yield after a full
         // hardware count range and let the next step continue before CPU fetch.
-        let units = 0x10000;
         while (channel && units-- > 0) {
             if (!channel.started) {
                 channel.started = true;
+                this.lastDma = -1;
+                if (channel.index === 3 && (channel.from >= this.serialBase || channel.to >= this.serialBase)) {
+                    this.backup!.beginSerial(channel.width === 2 ? channel.remaining : 0, channel.from >= this.serialBase);
+                }
                 this.observe?.({ cycle: this.cycles, clocks: 2, kind: "dma-start" });
                 this.io.advance(2);
             }
             const width = channel.width === 4 ? 32 : 16;
-            const sequential = channel === previous;
+            const sequential = channel.index === this.lastDma;
+            this.lastDma = channel.index;
             const data = this.access(channel.from, width, sequential, "dma-read");
             this.access(channel.to, width, sequential, "dma-write", data);
             this.io.flags |= channel.finishUnit();
-            previous = channel;
+            if (!channel.active) this.lastDma = -1;
             channel = this.io.nextDma();
         }
         return true;

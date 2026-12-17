@@ -83,8 +83,8 @@ Each Game Pak window selects its own first and subsequent waits. The optional ei
 
 ## Boot profiles
 
-- `Arm7tdmi.directEntry(image, observe?, sram?)` starts at `08000000` with System, IRQ and Supervisor stack pointers at `03007F00`, `03007FA0` and `03007FE0`. The [direct services](../src/firmware.ts) implement Halt, IntrWait, VBlankIntrWait, Div, DivArm, Sqrt, CpuSet, CpuFastSet, LZ77, run-length expansion and MidiKey2Freq. Unknown calls stop with the service number, caller PC and clock. An original ARM stub at `18` saves registers and calls the cartridge handler through `03007FFC`. The handler must acknowledge IF. IntrWait also needs the handler to update `03007FF8`. Direct entry models firmware readback at boot and on service and IRQ returns using the [protected-read observations](https://github.com/jsmolka/gba-tests/blob/a7113b67e63f83a9b321696ddd7042ccfad6c881/bios/bios.asm).
-- `Arm7tdmi.reset(image, bios, observe?, sram?)` requires a local 16 KiB byte array. It starts in ARM Supervisor mode at zero with CPSR `D3`. Firmware executes through the CPU, including SWI, IRQ and undefined instruction vectors. Reads from outside firmware see the last BIOS fetch. The [reset regression](../tests/armv4t.test.mjs) generates a tiny vector table, enters the cartridge and returns from two exceptions. A supplied file's size alone cannot establish its identity. No proprietary firmware was used or distributed.
+- `Arm7tdmi.directEntry(image, observe?, chip?)` starts at `08000000` with System, IRQ and Supervisor stack pointers at `03007F00`, `03007FA0` and `03007FE0`. The [direct services](../src/firmware.ts) implement Halt, IntrWait, VBlankIntrWait, Div, DivArm, Sqrt, CpuSet, CpuFastSet, LZ77, run-length expansion and MidiKey2Freq. Unknown calls stop with the service number, caller PC and clock. An original ARM stub at `18` saves registers and calls the cartridge handler through `03007FFC`. The handler must acknowledge IF. IntrWait also needs the handler to update `03007FF8`. Direct entry models firmware readback at boot and on service and IRQ returns using the [protected-read observations](https://github.com/jsmolka/gba-tests/blob/a7113b67e63f83a9b321696ddd7042ccfad6c881/bios/bios.asm).
+- `Arm7tdmi.reset(image, bios, observe?, chip?)` requires a local 16 KiB byte array. It starts in ARM Supervisor mode at zero with CPSR `D3`. Firmware executes through the CPU, including SWI, IRQ and undefined instruction vectors. Reads from outside firmware see the last BIOS fetch. The [reset regression](../tests/armv4t.test.mjs) generates a tiny vector table, enters the cartridge and returns from two exceptions. A supplied file's size alone cannot establish its identity. No proprietary firmware was used or distributed.
 
 ## Interrupt and DMA traces
 
@@ -139,7 +139,7 @@ Milestone 3 adds contention on video accesses. This shifts the phase of the VBla
 
 ### Accuracy limits
 
-These results establish a reproducible software baseline. Physical timing and commercial firmware boot remain unverified. See [local game observations](#local-game-observations) for playback results. IRQ entry and DMA grants occur at instruction boundaries, with DMA priority rechecked between units. Precise bus arbitration, prefetch stalls, timer enable phase, open bus after DMA and separate HBlank signal offsets still need board measurements. Direct service timing is approximate. STOP, video capture DMA, flash and EEPROM remain outside this implementation.
+These results establish a reproducible software baseline. Physical timing and commercial firmware boot remain unverified. See [local game observations](#local-game-observations) for playback results. IRQ entry and DMA grants occur at instruction boundaries, with DMA priority rechecked between units. Precise bus arbitration, prefetch stalls, timer enable phase, open bus after DMA and separate HBlank signal offsets still need board measurements. Direct service timing is approximate. STOP and video capture DMA remain outside this implementation.
 
 ## Native graphics
 
@@ -170,9 +170,9 @@ The split test transfers one palette entry per HBlank. Entry 72 lights line 73 a
 
 **Timing limits** — The model adds one clock for a contested video transfer. Forced blank and VBlank remove that cost. During HBlank, OBJ VRAM and OAM retain it unless DISPCNT bit 5 releases the interval. Object selection is cached for the row. Per-fetch LCD stalls, exact OAM evaluation timing, mosaic phase changes and register-specific pipeline delays still need hardware comparisons.
 
-### Orbit
+### Orbit regression fixture
 
-[Orbit](../src/orbit.ts) generates an original tile set, a 256 × 256 affine map and a 32 × 32 survey craft in OBJ memory. The L and R bits in KEYINPUT change the BG2 matrix around the screen center. Opposite inputs cancel. The test turns through 90 degrees, checks the fixed craft and rotated background, then reverses the turn and compares the original frame. The browser advances whole LCD frames and bounds catch-up after a tab change. This exhibit programs LCD, keypad and audio registers without executing a cartridge.
+[Orbit](../src/orbit.ts) generates an original tile set, a 256 × 256 affine map and a 32 × 32 survey craft in OBJ memory. The L and R bits in KEYINPUT change the BG2 matrix around the screen center. Opposite inputs cancel. The test turns through 90 degrees, checks the fixed craft and rotated background, then reverses the turn and compares the original frame. The browser advances whole LCD frames and bounds catch-up after a tab change. This test programs LCD, keypad and audio registers directly. The browser no longer contains the demo.
 
 ## Timed sound
 
@@ -220,13 +220,13 @@ The browser entry point is [main.ts](../src/main.ts). The [cartridge header read
 
 ## Cartridge playback
 
-[Machine](../src/machine.ts) owns the inserted image, session SRAM and a fresh CPU at power-on or Reset. Each step advances to the next cumulative multiple of 280,896 clocks. Excess cycles from an instruction or DMA transfer carry into the next frame. The browser can render just the last frame in a short catch-up batch. After a long stall it resets the host deadline. The emulated devices always advance together.
+[Machine](../src/machine.ts) owns the inserted image, cartridge storage and a fresh CPU at power-on or Reset. Each step advances to the next cumulative multiple of 280,896 clocks. Excess cycles from an instruction or DMA transfer carry into the next frame. The browser can render just the last frame in a short catch-up batch. After a long stall it resets the host deadline. The emulated devices always advance together.
 
 Insertion checks the extension, 32 MiB limit, actual byte count, registration complement and branch target. A new machine runs one frame before replacement. A failed read, bad header or first-frame trap preserves the previous machine, its pause state and SRAM. Later faults stop playback and report the failing call. The browser tests cover these paths, a pending read overtaken by Eject, keyboard and simulated gamepad Start, pause, reset and cartridge replacement. Format checks cannot establish the integrity of an entire payload.
 
-### Session SRAM and firmware
+### Cartridge storage and firmware
 
-An unambiguous versioned `SRAM` or `SRAM_F` marker enables 32 KiB initialized to `FF`. The low 15 address bits select one byte across `0E000000–0FFFFFFF`. WAITCNT bits 0–1 select the wait. A wide load repeats the addressed byte and a wide store writes one lane. DMA cannot reach SRAM in this model. See the [AGB programming manual](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf) on Game Pak access and [GBATEK](https://mgba-emu.github.io/gbatek/) on SRAM access widths and DMA. Flash, EEPROM, conflicting and missing markers leave SRAM disconnected. The UI identifies unsupported or unknown devices. Eject, successful replacement or page reload discards this session's bytes.
+An unambiguous versioned `SRAM` or `SRAM_F` marker enables 32 KiB initialized to `FF`. The low 15 address bits select one byte across `0E000000–0FFFFFFF`. WAITCNT bits 0–1 select the wait. A wide load repeats the addressed byte and a wide store writes one lane. DMA cannot reach SRAM in this model. See the [AGB programming manual](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf) on Game Pak access and [GBATEK](https://mgba-emu.github.io/gbatek/) on SRAM access widths and DMA. A missing or conflicting marker leaves the backup device disconnected and shows an advisory.
 
 [Direct firmware calls](../src/firmware.ts) implement LZ77 (`11`, `12`) and run-length expansion (`14`, `15`) through bus accesses. The VRAM variants pack halfwords. Direct entry bounds output to 256 KiB and rejects impossible back-references. The [GBATEK BIOS functions](https://mgba-emu.github.io/gbatek/) describe the stream formats. MidiKey2Freq (`1F`) uses the base word at wave offset 4 and the [pitch formula](https://docs.rs/m4a/latest/m4a/freq/fn.midi_key_to_freq.html). These services approximate firmware timing. Exact rounding, malformed input and overlapping VRAM edge cases still need hardware checks.
 
@@ -253,7 +253,7 @@ Run `npm run scene` to create `dist/Twin-Peaks.gba`. The [ARM program](../tests/
 | Metroid Fusion, AMTP | 22,290 | Leaving the navigation room | `f354d7095c033427` |
 | AMTP | 22,400 | Corridor after the transition | `5a6db486596302eb` |
 
-For a separate 360-frame idle boot, run `npm run play -- --sram /path/to/file.gba`. Observed CPU activity in the backup region confirms that both programs accessed the device. This check covers startup traffic only. Full-game compatibility and persistent saves remain unverified.
+For a separate 360-frame idle boot, run `npm run play -- --sram /path/to/file.gba`. Observed CPU activity in the backup region confirms that both programs accessed the device. This check covers startup traffic only. See [save verification](#save-verification) for later persistence checks. Full-game compatibility remains unverified.
 
 | Code | CPU reads | CPU writes | First read clock | First write clock |
 | --- | ---: | ---: | ---: | ---: |
@@ -275,6 +275,53 @@ After 120 warm-up presentations, each run measured the next 600 with no input. T
 A repeat of Twin Peaks after the final cartridge validation change measured 1.5 ms median, 2.1 ms p95 and 3.0 ms worst. Chrome presented one catch-up batch that skipped an intermediate frame. The audio queue recorded zero underruns.
 
 The benchmark replays animation timestamps through the same [frame clock](../src/display.ts) to count intermediate frames skipped in a catch-up batch. An underrun means a new Web Audio block was scheduled after the previous one had already ended. No callback gap exceeded four frame intervals during these measurements. Results depend on the browser and host load.
+
+## Preserving progress
+
+The browser now starts with an empty slot. The screen accepts game keystrokes after insertion, including a file drop, without a focus outline. Keyboard focus indicators remain on buttons, links and form controls. The sound check remains available.
+
+### Cartridge devices
+
+[BackupChip](../src/backup.ts) models the command and serial latches alongside cartridge data. The [GBATEK backup media chapters](https://mgba-emu.github.io/gbatek/) describe the protocols and the [AGB programming manual](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf) covers DMA3 and wait control.
+
+| Marker | Model | Behavior |
+| --- | --- | --- |
+| SRAM, SRAM_F | 32 KiB | Mirrored byte access |
+| FLASH, FLASH512 | 64 KiB | Macronix-compatible ID `1CC2`, unlock, program, 4 KiB sectors, chip erase |
+| FLASH1M | 128 KiB | ID `09C2`, same commands with two selectable 64 KiB banks |
+| EEPROM | 512 B or 8 KiB | 6 or 14 address bits, MSB-first 64-bit blocks and four leading read bits |
+
+DMA3 request lengths 9/73 and 17/81 reveal the EEPROM size. A read response spans 68 halfwords. The serial port uses the upper ROM window at `0D000000`, narrowed to `0DFFFF00–0DFFFFFF` for images over 16 MiB. A normal halfword read polls readiness. EEPROM busy time is a model estimate. Flash operations complete immediately. Vendor-specific timing, Atmel page commands and analog wear are outside this model.
+
+The local Drill Dozer image (V49E) wrote direction `0B` at `080000C6` and data `03` at `080000C4` during a 720-frame startup trace. The V49 board models the data, direction and read-enable ports. The [rumble notes](https://mgba-emu.github.io/gbatek/) identify the game and document bit 3 on another rumble board. Using output bit 3 here is an assumption. A generated test drives that bit and a compatible selected pad receives short vibration requests. Hardware pin behavior and physical feedback remain unverified. No RTC signature was present in this sample.
+
+### State and storage boundaries
+
+[Machine](../src/machine.ts) hashes the exact raw image view using SHA-256. No filename, parent buffer, path or file timestamp enters the key. The loader accepts raw `.gba` images, so bytes within that view, including padding, remain significant. A [versioned binary record](../src/state.ts) binds a checksum to the game, record kind, length, save device and capacity. A slot adds host byte order and a direct-service revision or the digest of the supplied firmware. The layout contains no ROM, BIOS, audio queue, browser callback or file-supplied object keys.
+
+The decoder constructs separate hardware and validates the record, bounded fields and device relationships before the browser swaps sessions. CPU banks and pipeline, prefetch, interrupts, sleep, timers, DMA position and sequential ownership, LCD scanline and buffers, mixer phase, FIFO data and cartridge commands all participate. Keep the slot version synchronized with the layout. Cartridge records have independent compatibility requirements and contain just the save bytes and their envelope.
+
+[GameSaves](../src/storage.ts) uses IndexedDB database `ts-gba` and store `progress`, keyed by content digest plus `/battery` or `/slot/1` through `/slot/9`. The quick state stays in memory. The [progress panel](../src/progress.ts) checks for changed cartridge data every 500 ms and flushes on pause, reset, replacement, eject, tab hiding and page exit. An abrupt browser exit can interrupt pending writes. Export .sav copies the current raw bytes independently of storage availability. Raw imports check size and require explicit confirmation because they lack game identity.
+
+Writes compare the previous record in the same transaction, preserving progress if another tab saved first. Loading a state whose working memory differs from the live cartridge protects the stored record from later automatic writes. Progress can continue in slots or a raw export. Reopen the game to resume the stored timeline. An explicit import can replace it. A damaged battery record is left intact.
+
+### Save verification
+
+The [generated tests](../tests/progress.test.mjs) cover device commands, DMA and EEPROM in flight, byte-for-byte recovery, firmware identity, corrupt data including a rechecksummed invalid clock, mismatched games and versions. The mode 4 upload stopped after 321 of 20,480 DMA units. The restored machine matched the uninterrupted machine over 600 native frames, the stereo sample stream and the final serialized state. Chrome checks exercise persistent slots, quick save, pause, storage denial, import, export, renamed media and rollback protection on the development and inline pages.
+
+Advance Wars (AWRP) reproduced an unsupported `BgAffineSet` at `0807A17C` after selecting English. The [direct services](../src/firmware.ts) now cover background and object affine transforms, selected RAM and register resets, Huffman and differential decoding. See [GBATEK BIOS functions](https://mgba-emu.github.io/gbatek/) for record formats. Calls remain high-level approximations. A local playthrough reached the first Field Training map. In a separate offline Chrome run, the populated 65,536-byte flash export matched after eject and reload. A paused title-screen state restored identical canvas pixels.
+
+Run `npm run check:saves` with private media in `roms/`, or supply `-- /path/to/folder`. This [local check](../scripts/check-saves.mjs) writes no game or save files. Of 81 images, 20 hit an unsupported firmware call in the first 120 frames before Milestone 6. All 81 completed 120 frames, a state round trip and a ten-frame replay after the changes. Battery records matched for all 67 devices with a known size at that point.
+
+| 120-frame sample | Images |
+| --- | ---: |
+| SRAM | 28 |
+| Flash 64 / 128 KiB | 10 / 1 |
+| EEPROM 512 B / 8 KiB | 17 / 11 |
+| EEPROM awaiting a transfer | 5 |
+| No marker / conflicting markers | 8 / 1 |
+
+Four of the five undecided EEPROM games revealed a size during a separate 600-frame run with periodic input. These checks measure short execution and save consistency. They cannot establish full-game compatibility.
 
 ## Local cartridge survey
 

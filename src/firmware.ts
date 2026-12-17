@@ -74,6 +74,109 @@ function unpack(bus: Bus, src: number, dst: number, rle: boolean, half: boolean)
     if (half && (written & 1)) bus.storeHalf(dst + written - 1, low);
 }
 
+function resetRam(bus: Bus, mask: number) {
+    const io = 0x04000000;
+    bus.storeHalf(io, 0x80); // forced blank even if no other flags are set
+    function clear(base: number, size: number) {
+        for (let i = 0; i < size; i += 4) bus.storeWord(base + i, 0);
+    }
+    if (mask & 1) clear(0x02000000, 0x40000);
+    if (mask & 2) clear(0x03000000, 0x7e00); // preserve BIOS work area and stacks
+    if (mask & 4) clear(0x05000000, 0x400);
+    if (mask & 8) clear(0x06000000, 0x18000);
+    if (mask & 16) clear(0x07000000, 0x400);
+    // Serial I/O (bit 5) has no attached link device.
+    if (mask & 64) {
+        bus.storeHalf(io + 0x84, 0);
+        bus.storeHalf(io + 0x82, 0x8800);
+        bus.storeHalf(io + 0x88, 0x200);
+        bus.io.sound.clearWave();
+    }
+    if (mask & 128) {
+        clear(io + 4, 0x54);
+        for (const offset of [0x20, 0x26, 0x30, 0x36]) bus.storeHalf(io + offset, 256);
+        clear(io + 0xb0, 0x30);
+        clear(io + 0x100, 16);
+        bus.storeHalf(io + 0x132, 0);
+        bus.storeWord(io + 0x200, 0x3fff0000);
+        bus.storeHalf(io + 0x208, 0);
+    }
+}
+
+// High angle byte selects a signed 1.14 coefficient. The matrix is 8.8.
+const sine = Int16Array.from({ length: 256 }, (_, i) => Math.sin(i * Math.PI / 128) * 16384);
+function affine(bus: Bus, r: Uint32Array, object: boolean) {
+    let src = r[0], dst = r[1];
+    const stride = object ? r[3] : 2;
+    if (r[2] > 0x10000) throw new Error("Invalid affine count.");
+    for (let i = 0; i < r[2]; i++) {
+        const param = src + (object ? 0 : 12);
+        const sx = bus.loadSignedHalf(param), sy = bus.loadSignedHalf(param + 2);
+        const angle = bus.loadHalf(param + 4) >> 8;
+        const sin = sine[angle], cos = sine[(angle + 64) & 255];
+        const a = sx * cos >> 14, b = -(sx * sin >> 14);
+        const c = sy * sin >> 14, d = sy * cos >> 14;
+        for (const term of [a, b, c, d]) {
+            bus.storeHalf(dst, term);
+            dst += stride;
+        }
+        if (!object) {
+            const x = bus.loadSignedHalf(src + 8), y = bus.loadSignedHalf(src + 10);
+            bus.storeWord(dst, bus.loadWord(src) - a * x - b * y);
+            bus.storeWord(dst + 4, bus.loadWord(src + 4) - c * x - d * y);
+            dst += 8;
+        }
+        src += object ? 8 : 20;
+    }
+}
+
+function huffman(bus: Bus, src: number, dst: number) {
+    const header = bus.loadWord(src), width = header & 15, size = header >>> 8;
+    if ((header & 240) !== 0x20 || (width !== 4 && width !== 8) || size > 0x40000) {
+        throw new Error("Invalid Huffman header.");
+    }
+    const root = src + 5;
+    const end = src + 4 + 2 * (bus.loadByte(src + 4) + 1);
+    src = end;
+    let input = 0, left = 0;
+    for (let pos = 0; pos < size; pos += 4) {
+        let output = 0;
+        for (let shift = 0; shift < 32; shift += width) {
+            let node = root;
+            while (true) {
+                if (!left) {
+                    input = bus.loadWord(src);
+                    src += 4;
+                    left = 32;
+                }
+                const branch = (input >>> --left) & 1;
+                const flags = bus.loadByte(node);
+                node = (node & ~1) + 2 * ((flags & 63) + 1) + branch;
+                if (node >= end || node < root) throw new Error("Invalid Huffman tree.");
+                if (flags & (128 >> branch)) break;
+            }
+            output |= (bus.loadByte(node) & ((1 << width) - 1)) << shift;
+        }
+        bus.storeWord(dst + pos, output);
+    }
+}
+
+function unfilter(bus: Bus, src: number, dst: number, id: number) {
+    const header = bus.loadWord(src), size = header >>> 8;
+    const half = id === 0x18;
+    if ((header & 255) !== (half ? 0x82 : 0x81) || size > 0x40000) throw new Error("Invalid differential data.");
+    let sum = 0, low = 0;
+    for (let i = 0; i < size; i += half ? 2 : 1) {
+        if (half) bus.storeHalf(dst + i, sum += bus.loadHalf(src + 4 + i));
+        else {
+            sum = (sum + bus.loadByte(src + 4 + i)) & 255;
+            if (id === 0x16) bus.storeByte(dst + i, sum);
+            else if (i & 1) bus.storeHalf(dst + i - 1, low | (sum << 8));
+            else low = sum;
+        }
+    }
+}
+
 const interruptCheck = 0x03007ff8;
 
 export class DirectServices {
@@ -91,6 +194,9 @@ export class DirectServices {
 
     invoke(id: number, r: Uint32Array, bus: Bus, pc: number) {
         switch (id) {
+            case 1: // RegisterRamReset
+                resetRam(bus, r[0]);
+                break;
             case 2: // Halt
                 bus.io.halted = true;
                 break;
@@ -117,9 +223,18 @@ export class DirectServices {
             case 0x0c: // CpuFastSet
                 copy(bus, r, id === 0x0c);
                 break;
+            case 0x0e: case 0x0f: // BgAffineSet, ObjAffineSet
+                affine(bus, r, id === 0x0f);
+                break;
+            case 0x13: // HuffUnComp
+                huffman(bus, r[0], r[1]);
+                break;
             case 0x11: case 0x12: // LZ77
             case 0x14: case 0x15: // Run-length
                 unpack(bus, r[0], r[1], id >= 0x14, id === 0x12 || id === 0x15);
+                break;
+            case 0x16: case 0x17: case 0x18:
+                unfilter(bus, r[0], r[1], id);
                 break;
             case 0x1f: { // MidiKey2Freq, fine pitch is in 1/256 semitones
                 const key = (r[1] & 255) + (r[2] & 255) / 256;

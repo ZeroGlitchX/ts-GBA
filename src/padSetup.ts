@@ -26,7 +26,7 @@ function text(node: Node, value: string) {
     if (node.textContent !== value) node.textContent = value;
 }
 
-export function setupGamepads(output: (mask: number) => void) {
+export function setupGamepads(output: (mask: number) => void, rumble: () => boolean) {
     const dialog = element<HTMLDialogElement>("pad-dialog");
     const select = element<HTMLSelectElement>("pad-select");
     const layout = element<HTMLSelectElement>("pad-layout");
@@ -136,6 +136,21 @@ export function setupGamepads(output: (mask: number) => void) {
     }
 
     // Browsers may give two identical pads the same ID. Retain their slots while connected.
+    let motor: GamepadHapticActuator | undefined, refreshMotor = 0;
+    function vibrate(actuator?: GamepadHapticActuator) {
+        // Short, renewable bursts also bound vibration after focus loss.
+        if (motor !== actuator) {
+            void motor?.reset?.().catch(() => {});
+            motor = actuator;
+            refreshMotor = 0;
+        }
+        if (!motor || performance.now() < refreshMotor) return;
+        refreshMotor = performance.now() + 80;
+        void motor.playEffect?.("dual-rumble", {
+            duration: 110, strongMagnitude: .55, weakMagnitude: .35
+        }).catch(() => {});
+    }
+
     const connected = new Map<number, string>();
     function update() {
         cancelAnimationFrame(frame);
@@ -179,6 +194,7 @@ export function setupGamepads(output: (mask: number) => void) {
             else if (paused) blocked.add(d.id);
             if (d === device && !paused && !blocked.has(d.id)) mask = held;
         }
+        vibrate(!paused && rumble() ? device?.pad.vibrationActuator : undefined);
         output(mask);
         if ((pads.length || dialog.open) && document.hasFocus() && !document.hidden) frame = requestAnimationFrame(update);
     }
@@ -258,6 +274,7 @@ export function setupGamepads(output: (mask: number) => void) {
         if (test) showTest();
         capture = undefined;
         cancelAnimationFrame(frame);
+        vibrate();
         if (selected) blocked.add(selected);
         output(0);
     });

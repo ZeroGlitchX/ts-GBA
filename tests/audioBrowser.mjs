@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { scene } from "./scene.mjs";
 import { fixture } from "./fixture.mjs";
 import { pathToFileURL } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -39,9 +40,18 @@ export async function checkAudio(browser) {
             }
             throw new Error("Timed out waiting for " + expression);
         }
-        await until('document.readyState === "complete" && !!document.querySelector("#demo")');
+        await until('document.readyState === "complete" && !!document.querySelector("#rom-file")');
         await evaluate("(" + monitor.toString() + ")()");
-        await evaluate('document.querySelector("#demo").click()');
+        // Exercise real cartridge audio with the pulse routed to just one side.
+        const image = scene();
+        image.writeUInt32LE(0x00020177, image.indexOf(Buffer.from([0x77, 0x11, 2, 0]), 0x200));
+        const insert = () => evaluate(`(() => {
+            const transfer = new DataTransfer();
+            const data = Uint8Array.from(atob("` + image.toString("base64") + `"), c => c.charCodeAt(0));
+            transfer.items.add(new File([data], "audio.gba"));
+            window.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer }));
+        })()`);
+        await insert();
         await until("stats().started > 6 && stats().queued > 0");
         const before = await evaluate("stats()");
         assert.ok(before.queued > 0 && before.queued <= 80);
@@ -56,7 +66,7 @@ export async function checkAudio(browser) {
         await until("!document.hidden && stats().started > " + (hidden.started + 4) + " && stats().queued > 0");
         const after = await evaluate("stats()");
         assert.ok(after.queued > 0 && after.queued <= 80);
-        console.log("Orbit queue in ms before / hidden / returned", before.queued, hidden.queued, after.queued);
+        console.log("Cartridge queue in ms before / hidden / returned", before.queued, hidden.queued, after.queued);
         assert.ok(after.maximum <= 80 && after.stereo);
         await evaluate("ctx.suspend(); void 0");
         await until('ctx.state === "suspended" && stats().queued === 0');
@@ -72,17 +82,28 @@ export async function checkAudio(browser) {
         await until("stats().queued > 0");
         await evaluate('document.querySelector("#eject").click()');
         assert.equal((await evaluate("stats()")).queued, 0);
-        await evaluate('document.querySelector("#demo").click()');
+        await insert();
         await until("stats().queued > 0");
-        const replaced = (await evaluate("stats()")).stopped;
+        // Opening IndexedDB may take longer than the buffered sound. Inspect
+        // the queue at the actual swap, before the next animation callback.
+        await evaluate(`(() => {
+            const title = document.querySelector("#info-title");
+            const change = new MutationObserver(() => {
+                if (title.textContent === "LIGHTHOUSE") {
+                    window.atSwap = stats().queued;
+                    change.disconnect();
+                }
+            });
+            change.observe(title, { childList: true });
+        })()`);
         await evaluate(`(() => {
             const transfer = new DataTransfer();
             const bytes = new Uint8Array([` + fixture().join(",") + `]);
             transfer.items.add(new File([bytes], "replacement.gba"));
             window.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer }));
         })()`);
-        await until('document.body.dataset.state === "selected"');
-        assert.ok((await evaluate("stats()")).stopped > replaced);
+        await until('document.querySelector("#info-title").textContent === "LIGHTHOUSE"');
+        assert.equal(await evaluate("window.atSwap"), 0);
         await until("stats().queued > 0");
         console.log("Audio suspend, pause, reset, eject and cartridge replacement cleared queued sources");
     } finally {

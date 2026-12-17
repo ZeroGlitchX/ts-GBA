@@ -38,6 +38,8 @@ export class Sound {
     private lastCycle = 0;
     onSample?: SampleSink;
 
+    clearWave() { this.psg.ram.fill(0); }
+
     private get period() { return 512 >>> (this.bias >>> 14); }
 
     deadline(cycle: number) {

@@ -7,7 +7,7 @@ const keys: Record<string, Control> = {
     KeyZ: "b", KeyX: "a", KeyQ: "l", KeyW: "r"
 };
 
-export function setupInput(output: (mask: number) => void) {
+export function setupInput(output: (mask: number) => void, rumble: () => boolean) {
     const buttons = document.querySelectorAll<HTMLButtonElement>("[data-pad]");
     const caps = document.querySelectorAll<HTMLElement>(".keyboard kbd");
     const dpad = document.querySelector<HTMLElement>(".dpad")!;
@@ -77,5 +77,5 @@ export function setupInput(output: (mask: number) => void) {
     window.addEventListener("blur", release);
     document.addEventListener("visibilitychange", release);
     for (const dialog of document.querySelectorAll("dialog")) dialog.addEventListener("beforetoggle", release);
-    setupGamepads(mask => update("pad", mask));
+    setupGamepads(mask => update("pad", mask), rumble);
 }

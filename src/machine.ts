@@ -1,25 +1,34 @@
+import { hash } from "fast-sha256";
+import { BackupChip } from "./backup.js";
 import { inspectImage } from "./cartridge.js";
 import { Arm7tdmi } from "./cpu.js";
 import { frameClocks } from "./video.js";
 import type { SampleSink } from "./sound.js";
 
-// One cartridge session owns the volatile hardware and the inserted Game Pak.
-// Reset replaces only the hardware, preserving this cartridge's session SRAM.
+// Cartridge storage lives across resets. CPU and peripheral state do not.
 export class Machine {
     readonly info;
-    readonly sram?: Uint8Array;
+    readonly backup?: BackupChip;
+    readonly identity: string;
+    readonly firmware: string;
+    get sram() { return this.backup?.kind === "SRAM" ? this.backup.data : undefined; }
     cpu: Arm7tdmi;
     private boundary = 0;
 
     constructor(private readonly image: Uint8Array, expectedSize = image.length, private readonly bios?: Uint8Array) {
         this.info = inspectImage(image, expectedSize);
-        if (this.info.backup === "SRAM") this.sram = new Uint8Array(32768).fill(255);
+        const digest = (data: Uint8Array) => Array.from(hash(data), b => b.toString(16).padStart(2, "0")).join("");
+        this.identity = digest(image);
+        this.firmware = bios ? digest(bios) : "direct-v1";
+        if (this.info.capacity) this.backup = new BackupChip(this.info.backup, this.info.capacity);
         this.cpu = this.boot();
     }
 
+    fresh() { return new Machine(this.image, this.image.length, this.bios); }
+
     private boot() {
-        return this.bios ? Arm7tdmi.reset(this.image, this.bios, undefined, this.sram)
-            : Arm7tdmi.directEntry(this.image, undefined, this.sram);
+        return this.bios ? Arm7tdmi.reset(this.image, this.bios, undefined, this.backup)
+            : Arm7tdmi.directEntry(this.image, undefined, this.backup);
     }
 
     set output(sink: SampleSink | undefined) {
@@ -28,6 +37,7 @@ export class Machine {
 
     reset() {
         const sink = this.cpu.bus.io.sound.onSample;
+        this.backup?.reset();
         this.cpu = this.boot();
         this.output = sink;
         this.boundary = 0;

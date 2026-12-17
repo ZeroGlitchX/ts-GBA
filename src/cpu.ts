@@ -1,3 +1,4 @@
+import type { BackupChip } from "./backup.js";
 import { Bus, gamePakBase, type BusObserver } from "./bus.js";
 import { ArmState, I, T, C, N, Z, V, irq, supervisor, undef, multiplyCycles, ror } from "./armState.js";
 import { DirectServices, directVectors } from "./firmware.js";
@@ -40,14 +41,14 @@ export class Arm7tdmi extends ArmState {
         }
     }
 
-    static directEntry(image: Uint8Array, observe?: BusObserver, sram?: Uint8Array) {
+    static directEntry(image: Uint8Array, observe?: BusObserver, chip?: Uint8Array | BackupChip) {
         if (image.length < 8) throw new RangeError("Direct entry needs two ARM words");
-        return new Arm7tdmi(new Bus(image, observe, directVectors(), sram), new DirectServices());
+        return new Arm7tdmi(new Bus(image, observe, directVectors(), chip), new DirectServices());
     }
 
-    static reset(image: Uint8Array, bios: Uint8Array, observe?: BusObserver, sram?: Uint8Array) {
+    static reset(image: Uint8Array, bios: Uint8Array, observe?: BusObserver, chip?: Uint8Array | BackupChip) {
         if (!bios) throw new RangeError("Reset requires a local BIOS");
-        return new Arm7tdmi(new Bus(image, observe, bios, sram));
+        return new Arm7tdmi(new Bus(image, observe, bios, chip));
     }
 
     get opcode() { return this.execute; }

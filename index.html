@@ -77,7 +77,6 @@
                     <strong id="info-title">No ROM loaded</strong>
                     <span id="metadata" role="status">Drop a .gba file</span>
                 </div>
-                <button id="demo" title="Try Orbit, the built-in graphics demo">Try demo</button>
                 <span id="info-status" hidden>Playing</span>
                 <button id="eject" title="Eject cartridge" aria-label="Eject cartridge" hidden>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14l8-10 8 10zM4 19h16"/></svg>
@@ -98,6 +97,13 @@
                     Reset
                 </button>
             </div>
+            <div id="battery" hidden>
+                <span id="device"></span>
+                <input id="save-file" type="file" accept=".sav" hidden>
+                <button id="import-save">Import .sav</button>
+                <button id="export-save">Export .sav</button>
+            </div>
+            <p id="progress-warning" role="alert" hidden></p>
             <p id="advisory" role="status" hidden></p>
             <p id="error" role="alert" hidden></p>
 
@@ -127,9 +133,9 @@
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h12l5 5v13H3V3zM8 3v6h8V3M7 21v-8h10v8"/></svg>
                         State
                     </label>
-                    <select id="save-slot" aria-label="Save slot" disabled><option>Slot 1</option></select>
-                    <button id="save-state" title="Save states are not available yet" disabled>Save</button>
-                    <button id="load-state" title="Save states are not available yet" disabled>Load</button>
+                    <select id="save-slot" aria-label="Save slot" disabled></select>
+                    <button id="save-state" title="Save to the selected slot (Shift + 1–9)" disabled>Save</button>
+                    <button id="load-state" title="Load the selected slot (1–9)" disabled>Load</button>
                 </div>
                 <p id="storage-warning" role="alert" hidden>Storage is unavailable. Settings will last for this session.</p>
                 <div class="row">
@@ -161,7 +167,8 @@
     <dialog id="help" aria-labelledby="help-title">
         <div class="eyebrow"><i aria-hidden="true"></i>ts-GBA</div>
         <h2 id="help-title">Controls</h2>
-        <p>Open a local .gba file to play. Enter sends Start to the game. Pause stops the console. Reset restarts the game and keeps session SRAM. Ejecting, replacing or reloading clears it.</p>
+        <p>Open a local .gba file to play. Enter sends Start to the game. Pause stops the console. Reset restarts the game. Supported cartridge saves are stored automatically in this browser.</p>
+        <p>Use Shift + 1–9 to save a state and 1–9 to load. F5 and F8 save and load a quick state until you eject or reload. Export .sav backs up the game's own save.</p>
         <p>Try a key, slide across the D-pad or hold several controls together. Press <strong>Test</strong> beside Volume for a short speaker check.</p>
         <dl id="key-guide"></dl>
         <p>Connect a controller and press a button, then open <strong>Gamepad → Set up</strong>. GBA positions use the right button for A and the lower button for B. Xbox labels swap them. Use <strong>Test buttons</strong> to map a raw controller.</p>

@@ -126,53 +126,28 @@ async function verify(file) {
     const frames = () => page.evaluate(async () => {
         for (let i = 0; i < 8; i++) await new Promise(resolve => requestAnimationFrame(resolve));
     });
-    await page.click("#demo");
-    await wait("#info-title", "Orbit");
-    if (file.startsWith("dist/") && process.argv.includes("--screenshot")) {
-        const data = await lcd.evaluate(canvas => canvas.toDataURL().split(",")[1]);
-        await writeFile("docs/orbit.png", Buffer.from(data, "base64"));
-    }
-    assert.ok(await page.isHidden("#open-screen"));
-    assert.ok(await page.isEnabled("#reset-btn"));
-    await page.click("#pause-btn");
-    await wait("#pause-btn", "Resume");
-    const still = await lcd.screenshot();
-    await page.keyboard.down("q");
-    await frames();
-    assert.deepEqual(await lcd.screenshot(), still);
-    await page.click("#pause-btn");
-    await frames();
-    await page.keyboard.up("q");
-    await page.click("#pause-btn");
-    const turned = await lcd.screenshot();
-    assert.ok(!turned.equals(still), "rotating the scene must change displayed pixels");
-    await page.click("#reset-btn");
-    await wait("#pause-btn", "Pause");
-    await page.click("#pause-btn");
-    assert.ok(!(await lcd.screenshot()).equals(turned));
-    await drop("wrong.gbc", fixture());
-    await wait("#error", "uncompressed");
-    assert.equal(await page.textContent("#info-title"), "Orbit");
-    await page.click("#eject");
-    assert.ok(await page.isVisible("#demo"));
-    assert.ok(await page.isDisabled("#pause-btn"));
-    assert.ok(await page.isVisible("#open-screen"));
-    await page.click("#demo");
+    assert.equal(await page.getByText("Try demo").count(), 0);
+    await page.keyboard.press("Tab"); // force keyboard focus styling before a drop
     await drop("replace.gba", fixture("HARBOR"));
     await wait("#info-title", "HARBOR");
     assert.ok(await page.isEnabled("#reset-btn"));
     assert.ok(await page.isHidden("#open-screen"));
     await wait("#info-status", "Playing");
-    await wait("#advisory", "unknown");
-    assert.ok(await page.isHidden("#demo"));
+    await wait("#progress-warning", "unknown");
+    assert.equal(await lcd.evaluate(c => getComputedStyle(c).outlineStyle), "none");
     await page.click("#eject");
     const chooser = page.waitForEvent("filechooser");
     await page.click("#open-screen");
     await (await chooser).setFiles({name: "first.GBA", mimeType: "application/octet-stream", buffer: scene()});
     await wait("#info-title", "TWIN PEAKS");
-    await wait("#advisory", "SRAM");
+    await wait("#device", "SRAM");
+    assert.equal(await page.locator("#save-slot option").count(), 9);
     await frames();
     const day = await lcd.screenshot();
+    await page.click("#save-state");
+    await wait("#advisory", "Slot 1 saved");
+    await page.keyboard.press("F5");
+    await wait("#advisory", "Quick state saved");
     await page.keyboard.down("Enter");
     await held("start");
     await frames();
@@ -214,6 +189,66 @@ async function verify(file) {
     await pad(0);
     assert.deepEqual(await lcd.screenshot(), night, "Controller Start reaches the cartridge");
     await connect(0, null);
+    await page.click("#pause-btn");
+    await page.keyboard.press("Shift+9");
+    await wait("#advisory", "Slot 9 saved");
+    const saved = page.waitForEvent("download");
+    await page.click("#export-save");
+    const raw = await readFile(await (await saved).path());
+    assert.equal(raw.length, 32768);
+    assert.equal(raw[0], 16);
+    await page.keyboard.press("F8");
+    await wait("#advisory", "Quick state loaded");
+    await wait("#progress-warning", "protected");
+    await wait("#info-status", "Paused");
+    assert.deepEqual(await lcd.screenshot(), day);
+    await page.click("#eject");
+    await page.reload();
+    await drop("renamed.gba", scene());
+    await wait("#info-title", "TWIN PEAKS");
+    await frames();
+    assert.deepEqual(await lcd.screenshot(), night, "Newer battery data survives older quick state, eject and reload");
+    await page.keyboard.press("F8");
+    await wait("#advisory", "Use F5");
+    await page.click("#load-state");
+    await wait("#advisory", "Slot 1 loaded");
+    assert.deepEqual(await lcd.screenshot(), day);
+    await wait("#info-status", "Playing");
+    await page.keyboard.press("9");
+    await wait("#advisory", "Slot 9 loaded");
+    assert.deepEqual(await lcd.screenshot(), night);
+    await page.setInputFiles("#save-file", {name: "wrong.sav", mimeType: "application/octet-stream", buffer: raw.subarray(4)});
+    await wait("#advisory", "Incorrect");
+    assert.deepEqual(await lcd.screenshot(), night);
+    raw[0] = 0;
+    page.once("dialog", d => d.accept());
+    await page.setInputFiles("#save-file", {name: "ok.sav", mimeType: "application/octet-stream", buffer: raw});
+    await wait("#advisory", "imported");
+    await frames();
+    assert.deepEqual(await lcd.screenshot(), day);
+    // Simulate data changed by another tab while the current cartridge is open.
+    await page.evaluate(() => new Promise((resolve, reject) => {
+        const open = indexedDB.open("ts-gba", 1);
+        open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction("progress", "readwrite");
+            const store = tx.objectStore("progress");
+            const keys = store.getAllKeys();
+            keys.onsuccess = () => store.put(new Uint8Array([9]), keys.result.find(k => k.endsWith("/battery")));
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onabort = reject;
+        };
+        open.onerror = reject;
+    }));
+    await page.keyboard.down("Enter");
+    await frames();
+    await page.keyboard.up("Enter");
+    await page.click("#pause-btn");
+    await wait("#progress-warning", "another tab");
+    await page.click("#eject");
+    await drop("damaged.gba", scene());
+    await wait("#progress-warning", "Invalid cartridge save");
+    await wait("#info-status", "Playing");
     await drop("fault.gba", lateTrap());
     await wait("#info-title", "LATE TRAP");
     await wait("#info-status", "Stopped");
@@ -333,6 +368,7 @@ async function verify(file) {
     // Restricted browsing contexts must keep keyboard and on-screen input available.
     await page.addInitScript(() => {
         window.testBlockedPad = true;
+        Object.defineProperty(window, "indexedDB", { get() { throw new Error("DB blocked"); } });
         Object.defineProperty(window, "localStorage", { get() { throw new Error("Storage blocked"); } });
         Object.defineProperty(navigator, "getGamepads", { value: undefined });
     });
@@ -349,8 +385,15 @@ async function verify(file) {
     await held("a");
     await page.keyboard.up("x");
     await held();
+    await drop("private.gba", scene());
+    await wait("#progress-warning", "storage unavailable");
+    assert.ok(await page.isDisabled("#save-state"));
+    await page.keyboard.press("F5");
+    await wait("#advisory", "Quick state saved");
+    await page.keyboard.press("F8");
+    await wait("#advisory", "Quick state loaded");
     assert.deepEqual(failures, []);
-    console.log(file, "passed offline layout, Orbit, cartridge playback, display, audio, media, keyboard, touch and gamepad tests");
+    console.log(file, "passed offline layout, save recovery, cartridge playback, display, audio, media, keyboard, touch and gamepad tests");
     await page.close();
 }
 
