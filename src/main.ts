@@ -1,12 +1,17 @@
 import { element, load, save } from "./dom.js";
 import { setupInput } from "./input.js";
+import { Orbit } from "./orbit.js";
+import { frameClocks } from "./video.js";
 import { keyInput } from "./gamepads.js";
 import { headerSize, previewHeader } from "./cartridge.js";
 
 const screen = document.querySelector(".screen")!;
 const canvas = document.querySelector("canvas")!;
 const art = element<HTMLImageElement>("art");
+const standbyLabel = canvas.getAttribute("aria-label")!;
+let orbit: Orbit | undefined;
 function drawStandby() {
+    if (orbit || !art.naturalWidth) return;
     canvas.getContext("2d")!.drawImage(art, 0, 0);
 }
 if (art.complete && art.naturalWidth) drawStandby();
@@ -114,7 +119,85 @@ const eject = element("eject");
 const title = element("info-title");
 const metadata = element("metadata");
 const note = element("advisory");
+const demo = element<HTMLButtonElement>("demo");
+const pause = element<HTMLButtonElement>("pause-btn");
+const reset = element<HTMLButtonElement>("reset-btn");
+const openScreen = element("open-screen");
+const previewStatus = element("info-status");
 let selection = 0;
+let held = 0;
+let animation = 0;
+let deadline = 0;
+let paused = false;
+const interval = frameClocks * 1000 / 16777216;
+const context2d = canvas.getContext("2d")!;
+const pixels = context2d.createImageData(240, 160);
+
+function present(frame: Uint16Array) {
+    const data = pixels.data;
+    for (let i = 0; i < frame.length; i++) {
+        const p = frame[i];
+        data[i * 4] = (p & 31) * 255 / 31;
+        data[i * 4 + 1] = ((p >> 5) & 31) * 255 / 31;
+        data[i * 4 + 2] = (p >> 10) * 255 / 31;
+        data[i * 4 + 3] = 255;
+    }
+    context2d.putImageData(pixels, 0, 0);
+}
+
+function tick(now: number) {
+    if (!orbit || paused) return;
+    if (!deadline || now - deadline > 3 * interval) deadline = now;
+    let frame;
+    while (now >= deadline) {
+        frame = orbit.step(held);
+        deadline += interval;
+    }
+    if (frame) present(frame);
+    animation = requestAnimationFrame(tick);
+}
+
+function pauseDemo(value: boolean) {
+    cancelAnimationFrame(animation);
+    paused = value;
+    pause.querySelector("span")!.textContent = paused ? "Resume" : "Pause";
+    pause.querySelector("path")!.setAttribute("d", paused ? "M7 5l11 7-11 7Z" : "M8 5v14M16 5v14");
+    deadline = 0;
+    if (orbit && !paused) animation = requestAnimationFrame(tick);
+}
+
+function stopDemo() {
+    if (!orbit) return;
+    orbit = undefined;
+    pauseDemo(false);
+    pause.disabled = reset.disabled = true;
+    reset.title = "Restart cartridge";
+    eject.title = eject.ariaLabel = "Eject cartridge";
+    canvas.setAttribute("aria-label", standbyLabel);
+    openScreen.hidden = false;
+    drawStandby();
+}
+
+function startDemo() {
+    selection++;
+    orbit = new Orbit();
+    demo.hidden = previewStatus.hidden = note.hidden = openScreen.hidden = true;
+    title.textContent = "Orbit";
+    title.title = "Built-in graphics demo";
+    metadata.textContent = "L/R or Q/W to rotate";
+    canvas.setAttribute("aria-label", "Orbit. A survey ship flies between a ringed planet and a blue moon.");
+    eject.hidden = pause.disabled = reset.disabled = false;
+    eject.title = eject.ariaLabel = "Exit demo";
+    reset.title = "Restart demo";
+    document.body.dataset.state = "demo";
+    report();
+    present(orbit.step(0));
+    pauseDemo(false);
+}
+demo.onclick = () => { startDemo(); pause.focus(); };
+pause.onclick = () => pauseDemo(!paused);
+reset.onclick = startDemo;
+
 async function preview(file: File) {
     const id = ++selection;
     try {
@@ -122,6 +205,9 @@ async function preview(file: File) {
         const bytes = await file.slice(0, headerSize).arrayBuffer();
         if (id !== selection) return;
         const info = previewHeader(new Uint8Array(bytes), file.size);
+        stopDemo();
+        demo.hidden = true;
+        previewStatus.hidden = false;
         title.textContent = info.title || file.name;
         title.title = file.name;
         const size = file.size / 1048576;
@@ -140,6 +226,9 @@ async function preview(file: File) {
 }
 eject.onclick = () => {
     selection++;
+    stopDemo();
+    demo.hidden = false;
+    previewStatus.hidden = true;
     title.textContent = "No ROM loaded";
     title.title = "";
     metadata.textContent = "Drop a .gba file";
@@ -177,6 +266,7 @@ element("controls").onclick = () => help.showModal();
 
 const deck = document.querySelector<HTMLElement>(".deck")!;
 function showKeys(mask: number) {
+    held = mask;
     deck.dataset.keyinput = keyInput(mask).toString(16).padStart(4, "0");
 }
 showKeys(0);

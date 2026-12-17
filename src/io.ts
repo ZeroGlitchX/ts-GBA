@@ -1,3 +1,4 @@
+import { Video, width, height } from "./video.js";
 import { keyInput } from "./gamepads.js";
 
 const prescale = [1, 64, 256, 1024];
@@ -91,7 +92,8 @@ export class Io {
     private post = 0;
     cycles = 0;
     line = 0;
-    dispcnt = 0x80;
+    readonly video = new Video();
+    get dispcnt() { return this.video.display; }
     waitcnt = 0;
     ie = 0;
     flags = 0;
@@ -124,8 +126,22 @@ export class Io {
         }
     }
 
+    // Charge one contention clock for an occupied video bus. The precise
+    // subcycle pattern depends on the layers fetched by the LCD controller.
+    videoWait(object: boolean) {
+        if (this.line >= height || (this.dispcnt & 0x80)) return 0;
+        return this.lineClock < hblank || (object && !(this.dispcnt & 0x20)) ? 1 : 0;
+    }
+
+    flushVideo() {
+        if (this.line < height && this.lineClock < hblank) {
+            this.video.drawTo(this.line, Math.min(width, this.lineClock >>> 2));
+        }
+    }
+
     private lcdEdge() {
         if (this.lineClock === hblank) {
+            if (this.line < height) this.video.endLine(this.line);
             this.dispstat |= 2;
             if (this.dispstat & 16) this.flags |= 2;
             if (this.line < 160) for (const channel of this.channels) channel.trigger(2);
@@ -133,6 +149,7 @@ export class Io {
             this.lineClock = 0;
             this.line = (this.line + 1) % 228;
             this.dispstat &= ~2;
+            if (this.line === 0) this.video.beginFrame();
             if (this.line === 160) {
                 this.dispstat |= 1;
                 if (this.dispstat & 8) this.flags |= 1;
@@ -201,7 +218,6 @@ export class Io {
             if (reg === 8) return 0;
         }
         switch (offset) {
-            case 0x000: return this.dispcnt;
             case 0x004: return this.dispstat;
             case 0x006: return this.line;
             case 0x130: return keyInput(this.held);
@@ -212,7 +228,7 @@ export class Io {
             case 0x206: case 0x20a: return 0;
             case 0x208: return this.ime;
             case 0x300: return this.post;
-            default: return open;
+            default: return offset <= 0x54 ? this.video.read(offset, open) : open;
         }
     }
 
@@ -244,7 +260,12 @@ export class Io {
         }
         const update = (old: number) => merge(old, value, mask);
         switch (offset) {
-            case 0x000: this.dispcnt = update(this.dispcnt) & 0xfff7; break;
+            default:
+                if (offset === 0 || (offset >= 8 && offset <= 0x54)) {
+                    this.flushVideo();
+                    this.video.write(offset, value, mask);
+                }
+                break;
             case 0x004:
                 this.dispstat = (update(this.dispstat) & 0xff38) | (this.dispstat & 7);
                 this.compareLine();

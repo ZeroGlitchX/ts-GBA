@@ -343,6 +343,17 @@ h1 em { color: var(--accent); font-style: normal; }
     border-radius: 50%;
     background: #888c94;
 }
+#demo {
+    min-height: 34px;
+    padding: 0 11px;
+    border: 1px solid var(--edge);
+    border-radius: 9px;
+    background: var(--field);
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 600;
+}
+#demo:hover { border-color: currentColor; }
 #eject { width: 32px; height: 32px; }
 #eject svg { width: 16px; }
 #error, #advisory { margin: 14px 0 0; font-size: 14px; }
@@ -499,6 +510,7 @@ kbd.held { background: #4844ab; border-color: #292565; color: white; box-shadow:
     #metadata { font-size: 12px; }
     #info-status { font-size: 10px; }
     #info-title { font-size: 16px; }
+    #demo { padding: 0 6px; font-size: 12px; }
     .display button { padding-inline: 8px; }
     .row label, h2 { gap: 6px; }
     dl { column-gap: 12px; }

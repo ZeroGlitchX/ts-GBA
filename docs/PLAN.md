@@ -38,10 +38,14 @@ The [original trace](TECHNICAL.md#reading-the-trace) remains a regression test f
 
 ## 3. Render native pixels
 
-- [ ] Start with mode 3 color bars. Add indexed and page-flipped bitmaps, text and affine backgrounds, sprites, priorities, mosaic, windows and color effects. Share layer composition across modes.
-- [ ] Track scanline state, register write visibility and restricted video memory accesses. Exercise HBlank DMA and VCOUNT IRQ independently.
+- [x] Start with mode 3 color bars. Add indexed and page-flipped bitmaps, text and affine backgrounds, sprites, priorities, mosaic, windows and color effects. Share layer composition across modes.
+- [x] Track scanline state, register write visibility and restricted video memory accesses. Exercise HBlank DMA and VCOUNT IRQ independently.
 
 **Exit** — Match expected 15-bit pixels and framebuffer hashes in all six modes. Use an original L/R-controlled affine scene as the first interactive exhibit. A one-line split must stay on the same row over 600 frames.
+
+**Verified** — The [graphics tests](TECHNICAL.md#native-graphics) matched 38,400 pixel values and a separate expected frame hash for each mode. HBlank DMA held a single bright row at 73 through 600 frames. A separate VCOUNT interrupt test changed the backdrop at row 76. The four pinned programs each drew the expected mode 4 result screen. Type checks, 68 local tests and both offline Chrome entry points passed.
+
+**Try it** — Open the [standalone build](../README.md#open-the-preview), choose **Try demo** and rotate [Orbit](orbit.png) with L/R or Q/W. The demo drives video and keypad registers directly. Exact hardware contention and register latch delays remain open.
 
 ## 4. Produce timed sound
 

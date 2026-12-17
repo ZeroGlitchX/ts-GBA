@@ -2,7 +2,7 @@
 
 A Game Boy Advance emulator project in strict TypeScript targeting the original AGB-001 hardware. [Milestones](docs/PLAN.md) · [Hardware references and experiments](docs/TECHNICAL.md)
 
-**Milestone 2** runs ARM and Thumb code in Node with a timed memory bus, DMA, timers, LCD events and interrupts. [The hardware notebook](docs/TECHNICAL.md#interrupt-and-dma-traces) shows how a generated cartridge wakes from HALT and how cartridge wait settings affect a competing transfer. The browser still previews cartridge headers, controls and sound. It cannot play games yet. Pause, Reset and save states stay disabled. GB and GBC software remains with ts-GBC.
+**Milestone 3** renders all six GBA display modes. Choose **Try demo** to fly through [Orbit](#try-orbit), an original interactive scene. The browser still previews cartridge headers only. Game execution, emulated audio and save states are coming in later milestones. GB and GBC software remains with ts-GBC.
 
 ![The indigo ts-GBA handheld with lighthouse pixel art and the emulator controls alongside](docs/console.jpg)
 
@@ -21,6 +21,14 @@ npm test
 Open `dist/ts-GBA.html` in a browser. This single offline file includes the app, standby art, font and font notice. `dist/app/index.html` contains the same page. To work on the source, run `npm run build:preview` and open `index.html`. Run `npm run build` to refresh both standalone files.
 
 **Load ROM** or drop an uncompressed `.gba` file onto the page. The browser reads only the first 192 bytes and displays the title, game code, size and revision. A rejected file leaves the previous selection in place. Eject clears the selection. No game or firmware files are included or required.
+
+## Try Orbit
+
+![Native frame from Orbit with a survey craft, a blue moon and a ringed planet](docs/orbit.png)
+
+When the cartridge slot is empty, choose **Try demo**. Hold **L** or **R** on the console or controller, or **Q** or **W** on a keyboard, to rotate the starfield. Pause freezes the scene, Reset returns to the starting view and Eject restores the lighthouse. A valid cartridge replaces Orbit with the header preview.
+
+The [graphics notes](docs/TECHNICAL.md#native-graphics) cover the affine background, object layer, scanline timing and frame tests. The demo uses the headless LCD and keypad directly. It needs no game file or BIOS.
 
 ## Run the CPU probes
 
@@ -44,7 +52,7 @@ Slide around the D-pad for diagonals and hold other buttons at the same time. Th
 ## Tests and local media
 
 - `npm test` builds both pages and runs the Node tests using generated fixtures.
-- `npm run test:browser` runs the offline preview checks with an installed Google Chrome. Pass `-- --screenshot` to refresh the README screenshot.
+- `npm run test:browser` runs the offline preview checks with an installed Google Chrome. Pass `-- --screenshot` to refresh the console and Orbit screenshots.
 - `npm run inspect` optionally summarizes local `roms/` files. Pass `-- /path/to/folder` for a different directory. The [survey notes](docs/TECHNICAL.md#local-cartridge-survey) explain what these results mean.
 
 The lighthouse is original 240 × 160 pixel art. [Press Start 2P](assets/press-start-2p-LICENSE.txt) is distributed under the SIL Open Font License 1.1. The console and input setup follow the ts-SNES interface conventions. This checkout builds independently.

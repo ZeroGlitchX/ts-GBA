@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { frameHash } from "./frameHash.mjs";
+import { frameClocks } from "../dist/video.js";
 import { Arm7tdmi } from "../dist/cpu.js";
 
 // jsmolka/gba-tests a7113b67e63f83a9b321696ddd7042ccfad6c881
-// Stop at the MOVS in m_test_eval, before it draws the result to the screen.
+// Check the MOVS in m_test_eval, then the native mode 4 "All tests passed" image.
+const passingFrame = "59ce42abae9825c2d2579c5cd838e47d88be917e37ea36ff162d46fc5d0991e3";
 const suites = [
     ["arm", 0x08001d74, 12, "77ee88662552bdc885c1080c0172ff119d54db791bd73b21808cf1ff1fe5b40e"],
     ["thumb", 0x0800095c, 7, "b5cb2291df4ab314b31c598acd9bff2ccfa0b38efff29daadfe97422ce369b67"],
@@ -24,7 +27,11 @@ for (const [name, address, reg, hash] of suites) {
             throw new Error("Missed evaluation, stopped at 0x" + cpu.address.toString(16));
         }
         if (cpu.registers[reg]) throw new Error("Failed test " + cpu.registers[reg]);
-        console.log(name, "passed at clock", cpu.bus.cycles);
+        const evaluation = cpu.bus.cycles;
+        while (cpu.bus.cycles < 4 * frameClocks) cpu.step();
+        const digest = frameHash(cpu.bus.video.frame);
+        if (digest !== passingFrame) throw new Error("Unexpected result screen SHA-256 " + digest);
+        console.log(name, "passed at clock", evaluation, "and matched the mode 4 result screen");
         passed++;
     } catch (error) {
         console.error(name, error.message);

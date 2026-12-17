@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 import { fixture } from "./fixture.mjs";
@@ -120,6 +120,48 @@ async function verify(file) {
     await page.click("[data-mode=smooth]");
     assert.equal(await page.getAttribute(".screen", "data-display"), "smooth");
 
+    const lcd = page.locator("canvas");
+    const frames = () => page.evaluate(async () => {
+        for (let i = 0; i < 8; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+    });
+    await page.click("#demo");
+    await wait("#info-title", "Orbit");
+    if (file.startsWith("dist/") && process.argv.includes("--screenshot")) {
+        const data = await lcd.evaluate(canvas => canvas.toDataURL().split(",")[1]);
+        await writeFile("docs/orbit.png", Buffer.from(data, "base64"));
+    }
+    assert.ok(await page.isHidden("#open-screen"));
+    assert.ok(await page.isEnabled("#reset-btn"));
+    await page.click("#pause-btn");
+    await wait("#pause-btn", "Resume");
+    const still = await lcd.screenshot();
+    await page.keyboard.down("q");
+    await frames();
+    assert.deepEqual(await lcd.screenshot(), still);
+    await page.click("#pause-btn");
+    await frames();
+    await page.keyboard.up("q");
+    await page.click("#pause-btn");
+    const turned = await lcd.screenshot();
+    assert.ok(!turned.equals(still), "rotating the scene must change displayed pixels");
+    await page.click("#reset-btn");
+    await wait("#pause-btn", "Pause");
+    await page.click("#pause-btn");
+    assert.ok(!(await lcd.screenshot()).equals(turned));
+    await drop("wrong.gbc", fixture());
+    await wait("#error", "uncompressed");
+    assert.equal(await page.textContent("#info-title"), "Orbit");
+    await page.click("#eject");
+    assert.ok(await page.isVisible("#demo"));
+    assert.ok(await page.isDisabled("#pause-btn"));
+    assert.ok(await page.isVisible("#open-screen"));
+    await page.click("#demo");
+    await drop("replace.gba", fixture("HARBOR"));
+    await wait("#info-title", "HARBOR");
+    assert.ok(await page.isDisabled("#reset-btn"));
+    assert.ok(await page.isVisible("#open-screen"));
+    assert.ok(await page.isHidden("#demo"));
+    await page.click("#eject");
     const chooser = page.waitForEvent("filechooser");
     await page.click("#open-screen");
     await (await chooser).setFiles({name: "first.GBA", mimeType: "application/octet-stream", buffer: fixture()});
@@ -250,7 +292,7 @@ async function verify(file) {
     await page.keyboard.up("x");
     await held();
     assert.deepEqual(failures, []);
-    console.log(file, "passed offline layout, display, audio, media, keyboard, touch and gamepad tests");
+    console.log(file, "passed offline layout, Orbit, display, audio, media, keyboard, touch and gamepad tests");
     await page.close();
 }
 

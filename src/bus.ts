@@ -46,9 +46,7 @@ export class Bus {
     private readonly bios: DataView;
     private readonly ewram = memory(0x40000);
     private readonly iwram = memory(0x8000);
-    private readonly palette = memory(0x400);
-    private readonly vram = memory(0x18000);
-    private readonly oam = memory(0x400);
+    readonly video = this.io.video;
     private open = 0;
     private biosLatch = 0;
     private inBios = false;
@@ -162,8 +160,12 @@ export class Bus {
         const cycle = this.cycles;
         const halves = width === 32 ? 2 : 1;
         const save = region === 14 || region === 15;
-        const clocks = region === 2 ? 3 * halves : region === 5 || region === 6 ? halves
+        let clocks = region === 2 ? 3 * halves : region === 5 || region === 6 ? halves
             : save ? firstWait[this.io.waitcnt & 3] : 1;
+        const objBase = (this.io.dispcnt & 7) >= 3 ? 0x14000 : 0x10000;
+        if (region >= 5 && region <= 7) {
+            clocks += this.io.videoWait(region === 7 || (region === 6 && vramOffset(address) >= objBase));
+        }
         if (save) this.flush();
         this.advance(clocks);
         let value = write ?? lane(this.open, address, width);
@@ -182,15 +184,15 @@ export class Bus {
                 if (write === undefined) value = this.readIo(address, width);
                 else this.writeIo(address, width, write);
                 break;
-            case 5: view = this.palette; offset = address & 0x3ff; break;
-            case 6: view = this.vram; offset = vramOffset(address); break;
-            case 7: view = this.oam; offset = address & 0x3ff; break;
+            case 5: view = this.video.palette; offset = address & 0x3ff; break;
+            case 6: view = this.video.vram; offset = vramOffset(address); break;
+            case 7: view = this.video.oam; offset = address & 0x3ff; break;
         }
         if (view) {
+            if (write !== undefined && region >= 5) this.io.flushVideo();
             if (write === undefined) value = readView(view, offset, width);
             else if (width === 8 && region >= 5) {
-                const obj = (this.io.dispcnt & 7) >= 3 ? 0x14000 : 0x10000;
-                if (region === 5 || (region === 6 && offset < obj)) view.setUint16(offset & ~1, write * 0x101, true);
+                if (region === 5 || (region === 6 && offset < objBase)) view.setUint16(offset & ~1, write * 0x101, true);
             } else writeView(view, offset, width, write);
         }
         this.observe?.({ cycle, clocks, kind, address, value, width, sequential });
@@ -205,7 +207,7 @@ export class Bus {
         const value = this.access(address, thumb ? 16 : 32, sequential, "fetch");
         if (!thumb) this.open = value;
         else if (this.inBios) this.open = this.biosLatch;
-        else if (address >>> 24 === 7) this.open = this.oam.getUint32(address & 0x3fc, true);
+        else if (address >>> 24 === 7) this.open = this.video.oam.getUint32(address & 0x3fc, true);
         else if (address >>> 24 === 3) {
             this.open = address & 2 ? (this.open & 0xffff) | (value << 16) : (this.open & 0xffff0000) | value;
         } else this.open = value * 0x10001;

@@ -126,18 +126,53 @@ npm run vectors -- ../gba-tests
 
 The [runner](../scripts/vectors.mjs) verifies each SHA-256 digest and stops at the result comparison in the [upstream macro](https://github.com/jsmolka/gba-tests/blob/a7113b67e63f83a9b321696ddd7042ccfad6c881/lib/macros.inc). It checks ARM state, PC, opcode and a zero result register before any result text is drawn. A nonzero result reports the first failing test number. A digest mismatch, trap or missed comparison within one million clocks fails the run.
 
-| Suite | Evaluation PC | Register | Modeled clock | Result |
-| --- | --- | --- | --- | --- |
-| ARM | `08001D74` | r12 | 197194 | Pass |
-| Thumb | `0800095C` | r7 | 197165 | Pass |
-| Memory | `08000378` | r12 | 197181 | Pass |
-| BIOS readback | `08000270` | r12 | 478095 | Pass |
+| Suite | Evaluation PC | Register | Milestone 2 clock | Milestone 3 clock | Result |
+| --- | --- | --- | --- | --- | --- |
+| ARM | `08001D74` | r12 | 197194 | 197197 | Pass |
+| Thumb | `0800095C` | r7 | 197165 | 197168 | Pass |
+| Memory | `08000378` | r12 | 197181 | 197166 | Pass |
+| BIOS readback | `08000270` | r12 | 478095 | 478062 | Pass |
 
 Node 22.22.1, direct entry. **Two CPU suites passed, zero failed. Four suites passed overall, zero failed.** Counts are by image. The first ARM run identified case 234. The [regression](../tests/armv4t.test.mjs) checks that a test instruction encoded with PC as the destination restores SPSR without refilling the pipeline.
 
+Milestone 3 adds contention on video accesses. This shifts the phase of the VBlank polling loop, so a comparison can move earlier or later. After each successful register check the runner continues to the end of the fourth frame and verifies the rendered mode 4 result. All four programs drew “All tests passed” with native SHA-256 `59ce42abae9825c2d2579c5cd838e47d88be917e37ea36ff162d46fc5d0991e3`. The hash records the visually checked local result for regression testing.
+
 ### Accuracy limits
 
-These results establish a reproducible software baseline. Physical timing, commercial firmware boot and gameplay remain unverified. IRQ entry and DMA grants occur at instruction boundaries, with DMA priority rechecked between units. Precise bus arbitration, prefetch stalls, timer enable phase, open bus after DMA and separate HBlank signal offsets still need board measurements. Direct service timing is approximate. STOP, special sound and video DMA triggers, pixel rendering, audio and backup devices remain outside this implementation.
+These results establish a reproducible software baseline. Physical timing, commercial firmware boot and gameplay remain unverified. IRQ entry and DMA grants occur at instruction boundaries, with DMA priority rechecked between units. Precise bus arbitration, prefetch stalls, timer enable phase, open bus after DMA and separate HBlank signal offsets still need board measurements. Direct service timing is approximate. STOP, special sound and video DMA triggers, audio and backup devices remain outside this implementation.
+
+## Native graphics
+
+[Video](../src/video.ts) shares palette RAM, VRAM and OAM with the bus. Its output is 240 × 160 native 15-bit words. Each channel occupies five bits, with red at the low end. Only the [browser presenter](../src/main.ts) expands these channels to eight bits. Display filters and themes cannot affect the hashes.
+
+The [Nintendo programming manual](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf) describes the display, backgrounds, objects, windows and effects. [Section 6.4](https://www.manualslib.com/manual/3342081/Nintendo-Game-Boy-Advance.html?page=80) specifies the tie rules for background and object priority. [GBATEK](https://mgba-emu.github.io/gbatek/) covers LCD VRAM layouts, affine reference updates, object cycle budgets and blending.
+
+| Mode | Layers | Independent [test pattern](../tests/video.test.mjs) | SHA-256 prefix |
+| --- | --- | --- | --- |
+| 0 | Four text BGs | 4-bit tiled pattern | `376bcb0f3f9779f9` |
+| 1 | Two text BGs and affine BG2 | Quarter-turn tiled pattern | `f52f1573d67bc5b4` |
+| 2 | Affine BG2 and BG3 | BG3 shifted five dots and wrapped | `df9be5abe12ac311` |
+| 3 | 240 × 160 direct color | Eight vertical bars | `ae416422fdf37f8a` |
+| 4 | 240 × 160 indexed | Second page, four-pixel bands | `1b9e8985d9d6a0bd` |
+| 5 | 160 × 128 direct color | Second page and exposed backdrop | `20fc4839a87d6a4b` |
+
+Run `npm test` to compare every pixel against independently computed values. [Frame hashing](../scripts/frameHash.mjs) consumes the full little-endian image, including any exposed backdrop. Modes 4 and 5 switch between pages at offsets `0000` and `A000`. All bitmap modes use the BG2 transform. Outside the source image the backdrop or another visible layer shows through.
+
+[Object rendering](../src/objects.ts) scans OAM in order and keeps the highest priority nontransparent OBJ pixel and a separate OBJ window mask. Equal priorities favor the lower entry. Affine transforms use signed matrix elements with eight fractional bits. The line budget is 1,210 cycles or 954 when HBlank is available to software. A normal OBJ costs its width. An affine OBJ costs ten clocks plus two per output dot. Background and OBJ mosaic sizes are independent.
+
+Window 0 takes precedence over window 1, then the OBJ window, then the outside mask. The compositor selects the top two visible layers at each dot. A translucent OBJ can blend with the next eligible surface. An intervening visible layer blocks blending with deeper layers. Brightness and alpha weights clamp to 16.
+
+### Raster timing
+
+The clock advances in [Io](../src/io.ts). A bus write to visible video memory or display registers first finishes the elapsed dots at four clocks per dot. Horizontal blank finishes the row, increments the affine references and queues visible-line DMA. A reference write replaces the corresponding running coordinate. Frame start reloads both origins. Tests include a palette change at x=80, forced white at x=160, a VCOUNT interrupt at line 76 and a separate DMA-only scanline split.
+
+The split test transfers one palette entry per HBlank. Entry 72 lights line 73 and the following transfer clears it. All 600 frames match the full expected image after 168,537,600 modeled clocks. IRQ requests stay clear throughout this DMA test.
+
+**Timing limits** — The model adds one clock for a contested video transfer. Forced blank and VBlank remove that cost. During HBlank, OBJ VRAM and OAM retain it unless DISPCNT bit 5 releases the interval. Object selection is cached for the row. Per-fetch LCD stalls, exact OAM evaluation timing, mosaic phase changes and register-specific pipeline delays still need hardware comparisons.
+
+### Orbit
+
+[Orbit](../src/orbit.ts) generates an original tile set, a 256 × 256 affine map and a 32 × 32 survey craft in OBJ memory. The L and R bits in KEYINPUT change the BG2 matrix around the screen center. Opposite inputs cancel. The test turns through 90 degrees, checks the fixed craft and rotated background, then reverses the turn and compares the original frame. The browser advances whole LCD frames and bounds catch-up after a tab change. This exhibit uses the LCD and keypad without executing a cartridge.
 
 ## Console preview
 
@@ -147,7 +182,7 @@ The browser entry point is [main.ts](../src/main.ts). The [cartridge header read
 
 [Gamepad setup](../src/padSetup.ts) retains the previous automatic choice while connected. A pinned device waits for its return. Profiles use browser ID, mapping, button and axis counts and an occurrence number. Two identical controllers may swap identity when both disconnect and reconnect in a different order. Raw devices can use different button numbers, so try the guided sequence before concluding a physical button is faulty.
 
-[Browser checks](../tests/preview.mjs) run with `npm run test:browser` and no networking. Milestone 2 rechecked the default layout on Chrome 159.0.8154.58 on Linux. Milestone 1 covered all three shells. The development page and inline HTML passed with Portrait, Classic and Solid in both themes at 1440 × 900, 1280 × 720, 1024 × 768, 768 × 1024, 390 × 844 and 320 × 640. The script checks the embedded art against the source PNG, keyboard focus and release, touch diagonals with B and L, cancellation, a simulated standard Xbox pad and a raw 8BitDo profile, guided setup, pinning, reconnect, reload, file replacement, eject, audio controls and fallback with storage and gamepad access blocked. The two standalone entry points were byte-identical for each layout. The chime check observes the Web Audio control path. Physical controllers, speakers and mobile hardware still need hands-on testing.
+[Browser checks](../tests/preview.mjs) run with `npm run test:browser` and no networking. Milestone 3 rechecked the default layout and Orbit on Chrome 159.0.8154.58 on Linux, including rotation, pause, reset, eject and replacement with a valid cartridge. Milestone 1 covered all three shells. The development page and inline HTML passed with Portrait, Classic and Solid in both themes at 1440 × 900, 1280 × 720, 1024 × 768, 768 × 1024, 390 × 844 and 320 × 640. The script checks the embedded art against the source PNG, keyboard focus and release, touch diagonals with B and L, cancellation, a simulated standard Xbox pad and a raw 8BitDo profile, guided setup, pinning, reconnect, reload, file replacement, eject, audio controls and fallback with storage and gamepad access blocked. The two standalone entry points were byte-identical for each layout. The chime check observes the Web Audio control path. Physical controllers, speakers and mobile hardware still need hands-on testing.
 
 ## Local cartridge survey
 
