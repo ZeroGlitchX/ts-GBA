@@ -76,6 +76,7 @@ export class Arm7tdmi extends ArmState {
         }
         io.halted = false;
         if (io.irq && !(this.status & I)) {
+            this.services?.enterIrq();
             this.bus.fetch(this.registers[15], this.thumb, this.sequential);
             this.refill(this.exception(irq, 0x18, this.address + 4));
             return;
@@ -105,7 +106,7 @@ export class Arm7tdmi extends ArmState {
         this.setStatus(this.spsr);
         if (returning && this.services) {
             this.bus.setBiosLatch(0xe55ec002);
-            this.services.resume(this.bus);
+            this.services.leaveIrq(this.bus);
         }
     }
 

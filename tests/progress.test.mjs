@@ -221,3 +221,64 @@ test("direct reset preserves stacks, affine calls use signed fixed point and Huf
     call(24, ram, dst);
     assert.equal(bus.loadWord(dst), 0x00070008);
 });
+
+test("VBlankIntrWait survives a nested HBlank and a state restore inside the inner IRQ", () => {
+    const cart = Buffer.concat([fixture("NESTED IRQ"), Buffer.alloc(128)]);
+    const code = [
+        0xef050000, 0xe3a0902a, 0xeafffffe, // VBlankIntrWait, MOV r9,#42, loop
+        // The direct IRQ vector supplies r0 = 04000000. The outer handler
+        // enables HBlank, then waits in System mode for the nested handler.
+        0xe3140001, 0x1a00000e,             // TST r4,#1 and BNE inner
+        0xe3a04001,                         // MOV r4,#1
+        0xe3a01803, 0xe3811002, 0xe5801200, // clear both flags and select HBlank
+        0xe14f5000, 0xe1a0600e,             // save SPSR_irq and LR_irq
+        0xe321f01f,                         // MSR CPSR_c,#System
+        0xe3580002, 0x1afffffd,             // wait for r8 = 2
+        0xe3a07001,                         // outer handler continued
+        0xe321f092, 0xe16ff005, 0xe1a0e006, // restore IRQ mode, SPSR and LR
+        0xe5004008, 0xe12fff1e,             // set BIOS flag at 03007FF8 and BX lr
+        0xe3a01802, 0xe5801200,             // inner: acknowledge HBlank, disable IE
+        0xe3a08002, 0xe12fff1e              // MOV r8,#2 and BX lr
+    ];
+    code.forEach((word, i) => cart.writeUInt32LE(word, 0xc0 + 4 * i));
+    const m = new Machine(cart);
+    const { cpu } = m;
+    cpu.bus.storeWord(0x03007ffc, 0x080000cc);
+    cpu.bus.storeHalf(0x04000004, 0x18);
+    cpu.bus.storeHalf(0x04000200, 1);
+    for (let i = 0; i < 2000 && !cpu.registers[8]; i++) cpu.step();
+    assert.equal(cpu.registers[8], 2);
+    assert.equal(cpu.cpsr & 31, 0x12);
+    const restored = loadState(m, saveState(m));
+    for (const { cpu } of [m, restored]) {
+        for (let i = 0; i < 50 && !cpu.registers[9]; i++) cpu.step();
+        assert.equal(cpu.registers[7], 1, "outer handler must finish before resuming the wait");
+        assert.equal(cpu.registers[9], 42);
+        assert.equal(cpu.bus.peekIwramWord(0x7ff8), 0);
+        assert.equal(cpu.bus.io.halted, false);
+    }
+    assert.deepEqual(saveState(restored), saveState(m));
+});
+
+test("an RC1 direct-entry slot upgrades without changing cartridge data", () => {
+    const m = new Machine(scene());
+    m.step(0);
+    m.step(8);
+    const slot = saveState(m);
+    assert.equal(slot[4], 2);
+    // Reconstruct the v1 record. Seven scalars precede the new IRQ depth.
+    const offset = 80 + 7 * 8;
+    const legacy = new Uint8Array(slot.length - 8);
+    legacy.set(slot.subarray(0, offset));
+    legacy.set(slot.subarray(offset + 8), offset);
+    legacy[4] = 1;
+    new DataView(legacy.buffer).setUint32(8, legacy.length, true);
+    legacy.set(createHash("sha256").update(legacy.subarray(0, -32)).digest(), legacy.length - 32);
+    // Captured from the same generated scene on 7523c97, little-endian host.
+    if (legacy[6] === 1) assert.equal(createHash("sha256").update(legacy).digest("hex"),
+        "d95394c780990cce16b4b34c5127386ee32d1432abecc09a23afbcdde31eb526");
+    const restored = loadState(m, legacy);
+    assert.deepEqual(saveState(restored), slot);
+    assert.deepEqual(saveBattery(restored), saveBattery(m));
+    assert.equal(saveBattery(restored)[4], 1);
+});

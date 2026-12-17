@@ -9,11 +9,11 @@ const maxClock = Number.MAX_SAFE_INTEGER - 2 ** 32;
 const endian = new Uint8Array(new Uint16Array([1]).buffer)[0];
 type Kind = "slot" | "battery";
 
-function record(m: Machine, kind: Kind, length: number, input?: Uint8Array) {
+function record(m: Machine, kind: Kind, length: number, input?: Uint8Array, version = 1) {
     const size = header + length + digest;
     const meta = new Uint8Array(header);
     const slot = kind === "slot";
-    meta.set([0x41, 0x47, 0x42, 0x53, 1, slot ? 1 : 2, slot ? endian : 0,
+    meta.set([0x41, 0x47, 0x42, 0x53, version, slot ? 1 : 2, slot ? endian : 0,
         ["Unknown", "SRAM", "Flash", "EEPROM"].indexOf(m.info.backup)]);
     const view = new DataView(meta.buffer);
     view.setUint32(8, size, true);
@@ -58,7 +58,7 @@ export function loadBattery(m: Machine, data: Uint8Array) {
 
 // Fixed ordering also covers private hardware latches. Bounds are checked on
 // both paths. Every scalar is an exact integer, including multi-hour clocks.
-function layout(m: Machine) {
+function layout(m: Machine, version: number) {
     const fields: {owner: object, key: string, min: number, max: number, flag: boolean}[] = [];
     const views: Uint8Array[] = [];
     function add(owner: object, names: string, max = 0xffffffff, min = 0) {
@@ -75,7 +75,11 @@ function layout(m: Machine) {
     add(m, "boundary", maxClock);
     add(cpu, "registers stacks high saved status execute decode sequential");
     add(cpu, "shiftCarry", 1);
-    if (cpu["services"]) add(cpu["services"], "mask", 0x3fff);
+    if (cpu["services"]) {
+        add(cpu["services"], "mask", 0x3fff);
+        // Direct-entry v1 slots stored only the pending wait mask.
+        if (version >= 2) add(cpu["services"], "irqDepth");
+    }
     add(bus, "ewram iwram open biosLatch inBios head readable");
     add(bus, "buffered", 8);
     add(bus, "progress pins direction", 15);
@@ -134,8 +138,11 @@ function layout(m: Machine) {
 }
 
 function transfer(m: Machine, input?: Uint8Array) {
-    const { fields, views, length } = layout(m);
-    const data = record(m, "slot", length, input);
+    // Only direct-entry slots gained a field. Keep reset slots and battery
+    // records byte-compatible and accept the previous direct-entry layout.
+    const version = m.cpu["services"] && input?.[4] !== 1 ? 2 : 1;
+    const { fields, views, length } = layout(m, version);
+    const data = record(m, "slot", length, input, version);
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     let pos = header;
     for (const { owner, key, min, max, flag } of fields) {
@@ -157,6 +164,8 @@ function transfer(m: Machine, input?: Uint8Array) {
 function validate(m: Machine) {
     const bus = m.cpu.bus, io = bus.io, timers = io["timers"], chip = m.backup;
     const require = (valid: boolean) => { if (!valid) throw new Error("Invalid hardware state."); };
+    const services = m.cpu["services"];
+    if (services?.["irqDepth"]) require(!!services["mask"]);
     require(m["boundary"] % frameClocks === 0 && m["boundary"] <= io.cycles);
     require(io.cycles % frameClocks === io.line * 1232 + io["lineClock"]);
     require(io.sound["lastCycle"] <= io.cycles && (bus["head"] & 1) === 0);

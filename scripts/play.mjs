@@ -5,11 +5,21 @@ import { Machine } from "../dist/machine.js";
 import { frameHash } from "./frameHash.mjs";
 
 // First frame is 1. Each run supplies a positive keypad mask, then releases it.
-// These are observations of two local revisions, independent of the public fixture.
+// These are observations of local revision 0 cartridges, independent of the public fixture.
 const a = 1, b = 2, start = 8, right = 16, left = 32;
 const taps = (...frames) => frames.map(frame => [frame, a, 5]);
 const repeat = (first, count, interval) => taps(...Array.from({length: count}, (_, i) => first + i * interval));
 const movies = {
+    AAWP: {
+        inputs: [[480, start, 5], ...taps(540), [600, start, 5], ...taps(660),
+            [900, right | b, 500], [1400, right, 60]],
+        checkpoints: new Map([
+            [480, "2486f74801bfdba86451d447ced5373210bc147ee12de772c11715cf5b532e80"],
+            [900, "5c95998c966210daf09144199b262a00fd55f673ced16460b4b023d415fc9103"],
+            [1050, "2f8543db0317965d98fded61d257585acf52b755073382011fb71ef0d9b2d360"],
+            [1650, "3ae14ede19c4031733f9608505d8c6bdc447a84961ff3c25b12d18276a6128bd"]
+        ])
+    },
     AFZE: {
         inputs: [[361, start, 5], ...taps(451, 511, 571, 631, 691), [703, start, 5],
             ...taps(723, 788, 868, 948, 1028, 1118, 1218, 1328),
@@ -53,7 +63,7 @@ function observeSram(image, sram) {
 const paths = process.argv.slice(2);
 const trace = paths[0] === "--sram";
 if (trace) paths.shift();
-if (!paths.length) throw new Error("Supply paths to local AFZE or AMTP .gba files.");
+if (!paths.length) throw new Error("Supply paths to local AAWP, AFZE or AMTP .gba files.");
 for (const path of paths) {
     const image = readFileSync(path);
     const machine = new Machine(image);
@@ -62,8 +72,8 @@ for (const path of paths) {
     if (!movie) throw new Error("No recorded input for " + code);
     console.log(code, "revision", version, backup, machine.identity.slice(0, 16));
     if (version !== 0 && !trace) console.warn("No reference hashes for this revision.");
-    if (!machine.sram) throw new Error("Expected an SRAM cartridge");
     if (trace) {
+        if (!machine.sram) throw new Error("--sram requires an SRAM cartridge");
         observeSram(image, machine.sram);
         continue;
     }

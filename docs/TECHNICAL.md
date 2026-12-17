@@ -263,22 +263,32 @@ The third pass starts at address zero in Supervisor mode with [generated 16 KiB 
 
 ### Local game observations
 
-[Optional input movies](../scripts/play.mjs) run with `npm run play -- /path/to/file.gba`. Both observations used revision 0, direct entry and fresh session SRAM. The table shows the first 16 hexadecimal digits of each native frame hash. The candidate matched the full hashes of all five inspected frames. The runner enforces those hashes on revision 0 and reports other revisions without treating them as reference runs. The ROM SHA-256 prefixes were `50c211f4299818f7` for AFZE and `a024ef6fa8ff1944` for AMTP.
+[Optional input movies](../scripts/play.mjs) run with `npm run play -- /path/to/file.gba`. All three runs used revision 0 and direct entry. AFZE and AMTP started with fresh SRAM. AAWP ran without a detected save chip. The table shows the first 16 hexadecimal digits of each native frame hash. RC2 matched the full hashes of all nine inspected frames. The runner enforces those hashes on revision 0 and reports other revisions without treating them as reference runs. The ROM SHA-256 prefixes were `7292c8ad88c14163` for AAWP, `50c211f4299818f7` for AFZE and `a024ef6fa8ff1944` for AMTP.
 
 | Game | Frame | Observation | SHA-256 prefix |
 | --- | ---: | --- | --- |
+| Contra Advance, AAWP | 480 | Title screen | `2486f74801bfdba8` |
+| AAWP | 900 | Level 1 start | `5c95998c966210da` |
+| AAWP | 1,050 | Moving right and firing | `2f8543db0317965d` |
+| AAWP | 1,650 | Scrolling past the first obstacles | `3ae14ede19c40317` |
 | F-Zero Maximum Velocity, AFZE | 2,277 | Bianca City start signal | `a7ec89c368c251e4` |
 | AFZE | 2,377 | Accelerating on the track | `e6855a593d0c3fbb` |
 | AFZE | 2,637 | Steering left | `e1db2b7b579ec19c` |
 | Metroid Fusion, AMTP | 22,290 | Leaving the navigation room | `f354d7095c033427` |
 | AMTP | 22,400 | Corridor after the transition | `5a6db486596302eb` |
 
-For a separate 360-frame idle boot, run `npm run play -- --sram /path/to/file.gba`. Observed CPU activity in the backup region confirms that both programs accessed the device. This check covers startup traffic only. See [save verification](#save-verification) for later persistence checks. Full-game compatibility remains unverified.
+For a separate 360-frame idle boot of AFZE or AMTP, run `npm run play -- --sram /path/to/file.gba`. Observed CPU activity in the backup region confirms that both programs accessed the device. This check covers startup traffic only. See [save verification](#save-verification) for later persistence checks. Full-game compatibility remains unverified.
 
 | Code | CPU reads | CPU writes | First read clock | First write clock |
 | --- | ---: | ---: | ---: | ---: |
 | AFZE | 30,176 | 28,800 | 453,661 | 469,733 |
 | AMTP | 33,072 | 60,832 | 585,511 | 583,418 |
+
+### Nested interrupts
+
+Contra Advance (AAWP revision 0) stalled on frame 6 in RC1. The VBlank handler re-enabled interrupts while copying graphics. An HBlank interrupt arrived during the copy. On return, the emulator checked the BIOS flag at `03007FF8` too early and halted at `0804C09A`. The VBlank handler had yet to set the flag. A short save-and-replay comparison reproduced the same black screen twice, so it missed the stall.
+
+The [direct services](../src/firmware.ts) track how many IRQ handlers are running during IntrWait and VBlankIntrWait. Only the outermost return checks the pending flags. A [generated test](../tests/progress.test.mjs) exercises an HBlank interrupt during VBlank, restores inside the inner handler and verifies both returns. To check the game itself, use `npm run play -- /path/to/AAWP.gba`. The four checkpoints above include the title and active play.
 
 ### Browser frame budget
 
@@ -294,7 +304,7 @@ After 120 warm-up presentations, each run measured the next 600 with no input. T
 
 A repeat of Twin Peaks after the final cartridge validation change measured 1.5 ms median, 2.1 ms p95 and 3.0 ms worst. Chrome presented one catch-up batch that skipped an intermediate frame. The audio queue recorded zero underruns.
 
-The [release candidate](RELEASE.md) repeated the same workloads on the same host and Chrome version. No callback gap triggered a clock rebase.
+The first release candidate (RC1) repeated the same workloads on the same host and Chrome version. No callback gap triggered a clock rebase.
 
 | Candidate workload | Median ms | p95 ms | Worst ms | Dropped presentations | Audio underruns |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -328,6 +338,8 @@ The local Drill Dozer image (V49E) wrote direction `0B` at `080000C6` and data `
 [Machine](../src/machine.ts) hashes the exact raw image view using SHA-256. No filename, parent buffer, path or file timestamp enters the key. The loader accepts raw `.gba` images, so bytes within that view, including padding, remain significant. A [versioned binary record](../src/state.ts) binds a checksum to the game, record kind, length, save device and capacity. A slot adds host byte order and a direct-service revision or the digest of the supplied firmware. The layout contains no ROM, BIOS, audio queue, browser callback or file-supplied object keys.
 
 The decoder constructs separate hardware and validates the record, bounded fields and device relationships before the browser swaps sessions. CPU banks and pipeline, prefetch, interrupts, sleep, timers, DMA position and sequential ownership, LCD scanline and buffers, mixer phase, FIFO data and cartridge commands all participate. Keep the slot version synchronized with the layout. Cartridge records have independent compatibility requirements and contain just the save bytes and their envelope.
+
+RC2 uses version 2 for direct-entry slots to store the IRQ nesting depth during a firmware wait. It accepts version 1 slots, which lack that depth. Reset the game if the saved machine was already stalled. Battery records and BIOS-reset slots remain version 1. A generated slot from RC1 commit `7523c97` checks backward compatibility.
 
 [GameSaves](../src/storage.ts) uses IndexedDB database `ts-gba` and store `progress`, keyed by content digest plus `/battery` or `/slot/1` through `/slot/9`. The quick state stays in memory. The [progress panel](../src/progress.ts) checks for changed cartridge data every 500 ms and flushes on pause, reset, replacement, eject, tab hiding and page exit. An abrupt browser exit can interrupt pending writes. Export .sav copies the current raw bytes independently of storage availability. Raw imports check size and require explicit confirmation because they lack game identity.
 

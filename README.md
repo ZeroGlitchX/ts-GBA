@@ -2,7 +2,7 @@
 
 A Game Boy Advance emulator project in strict TypeScript targeting the original AGB-001 hardware. [Release notes](docs/RELEASE.md) · [Controls](#try-the-controls) · [Milestones](docs/PLAN.md) · [Hardware references and experiments](docs/TECHNICAL.md)
 
-**v1.0.0-rc.1** runs local GBA cartridges in one offline HTML file with stereo sound and keyboard, touch or controller input. It supports automatic cartridge saves, nine state slots and a session quick save. [Playback results](docs/TECHNICAL.md#local-game-observations) and [save tests](docs/TECHNICAL.md#save-verification) cover the specific games and sequences checked. GB and GBC software remains with ts-GBC.
+**v1.0.0-rc.2** runs local GBA cartridges in one offline HTML file with stereo sound and keyboard, touch or controller input. It supports automatic cartridge saves, nine state slots and a session quick save. [Playback results](docs/TECHNICAL.md#local-game-observations) and [save tests](docs/TECHNICAL.md#save-verification) cover the specific games and sequences checked. GB and GBC software remains with ts-GBC.
 
 ![The indigo ts-GBA handheld with lighthouse pixel art and the emulator controls alongside](docs/console.jpg)
 
@@ -41,6 +41,8 @@ Use the game's own save command as usual. SRAM, flash and EEPROM data persist in
 
 Loading a state restores working cartridge memory. If that differs from the current progress, automatic writes stop to protect the existing save. Keep playing in a state slot or export the restored .sav. Eject and reopen for your original progress. Importing a raw save asks for confirmation and restarts the cartridge. Raw files contain no game identity, so check the game and revision before importing.
 
+The current build reads state slots from the first release candidate. New slots require this build or later. If you saved Contra Advance on a black screen, use **Reset** to start it again.
+
 A missing or conflicting save marker leaves cartridge saving unavailable. An EEPROM cartridge can take time to reveal its size. State slots remain available for both. With browser storage blocked, quick saves and raw file transfers still work.
 
 ## Inside ts-GBA
@@ -77,7 +79,7 @@ Slide around the D-pad for diagonals and hold other buttons at the same time. Th
 - `npm run replay` checks 600 frames of Twin Peaks with and without host presentation, then repeats the movie from reset through generated test firmware.
 - `npm run check:saves` checks local cartridge and state round trips. Pass `-- --matrix /path/to/folder` to show game codes, revisions, digest prefixes and device sizes.
 - `npm run benchmark` measures 600 presentations after warm-up in offline Chrome. Pass `-- /path/to/game.gba` for a local cartridge.
-- `npm run play -- /path/to/game.gba` replays the [local AFZE or AMTP input sequence](docs/TECHNICAL.md#local-game-observations) and checks revision 0 frame hashes. Add `--sram` before the path to trace a separate idle boot.
+- `npm run play -- /path/to/game.gba` replays the [local AAWP, AFZE or AMTP input sequence](docs/TECHNICAL.md#local-game-observations) and checks revision 0 frame hashes. For SRAM games, add `--sram` before the path to trace a separate idle boot.
 - `npm run test:browser` runs the offline playback and audio queue checks with an installed Google Chrome. Pass `-- --screenshot` to refresh the console screenshot.
 - `npm run inspect` optionally summarizes local `roms/` files. Pass `-- /path/to/folder` for a different directory. The [survey notes](docs/TECHNICAL.md#local-cartridge-survey) explain what these results mean.
 

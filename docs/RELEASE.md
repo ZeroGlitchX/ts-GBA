@@ -1,6 +1,12 @@
-# ts-GBA v1.0.0-rc.1
+# ts-GBA v1.0.0-rc.2
 
 Local release candidate for the original Game Boy Advance (AGB-001). [Controls](../README.md#try-the-controls) · [Save guide](../README.md#save-progress) · [Architecture diagram](../assets/gba-architecture.svg)
+
+## Contra Advance startup fix
+
+A nested interrupt could put the CPU to sleep before the interrupted handler finished. This blocked Contra Advance on a black screen. The [direct-entry fix](TECHNICAL.md#nested-interrupts) lets the handler finish before checking the pending BIOS wait. The title, Level 1, movement and firing were verified in the standalone page with AAWP revision 0.
+
+Direct-entry slots now preserve interrupt nesting. RC2 reads RC1 slots. RC1 cannot read new direct-entry slots. Cartridge saves and firmware-reset slots retain their original format. If a previous slot already contains the stalled screen, use **Reset**.
 
 ## What to try
 
@@ -8,7 +14,7 @@ Open `ts-GBA.html` offline and load an uncompressed `.gba` cartridge up to 32 Mi
 
 The browser stores SRAM, flash and EEPROM progress separately from nine state slots. F5 and F8 use one in-memory quick save. Restoring a state with different cartridge data suspends automatic writes to protect your existing progress. Export a `.sav` before clearing browser data or changing origins.
 
-This candidate fixes reads from the two parallel save address ranges on boards without a parallel chip. They now return `FF` per byte. The [no-save test](TECHNICAL.md#external-checks) exposed the issue.
+RC1 fixed reads from the two parallel save address ranges on boards without a parallel chip. They now return `FF` per byte. The [no-save test](TECHNICAL.md#external-checks) exposed the issue.
 
 ## Reproduce the package
 
@@ -24,11 +30,11 @@ The command type-checks the core and app, builds the emulator, runs Node and off
 
 | File in `dist/` | Bytes | Purpose |
 | --- | ---: | --- |
-| `ts-GBA.html` | 145,070 | Standalone emulator. `app/index.html` is byte-identical. |
+| `ts-GBA.html` | 145,368 | Standalone emulator. `app/index.html` is byte-identical. |
 | `Twin-Peaks.gba` | 82,944 | Optional [generated cartridge](../tests/scene.mjs). Start selects night, Reset recalls it and B returns to day. |
 
 ```text
-a872079ddf3f4d9abd2169574f4c36da5ea861efc35af68a7ea0421fd1fac24c  ts-GBA.html
+57f7c54abd5083db79daf84b388836ab7fe9563acb511e1127d1253d7b1415c8  ts-GBA.html
 63a9d0f7b3b9e79d08c69a047500db0439cd1df53443ee857fc52408bac69ec4  Twin-Peaks.gba
 ```
 
@@ -36,11 +42,11 @@ a872079ddf3f4d9abd2169574f4c36da5ea861efc35af68a7ea0421fd1fac24c  ts-GBA.html
 
 | Check | Result |
 | --- | --- |
-| Clean install | 105 tests passed. The development and standalone pages passed offline Chrome checks. The clean build reproduced both files above. |
+| Clean install | 107 tests passed. The development and standalone pages passed offline Chrome checks. The clean build reproduced both files above. |
 | [Boot profiles](TECHNICAL.md#generated-scene-replay) | Direct entry and reset through generated test firmware produced matching native video and stereo PCM for 600 frames. The reset run restored a state inside the Halt handler. |
 | [Optional public tests](TECHNICAL.md#external-checks) | All 11 selected images passed from jsmolka/gba-tests revision `a7113b67e63f83a9b321696ddd7042ccfad6c881` using direct entry. |
-| [Optional local games](TECHNICAL.md#save-verification) | 81/81 short startup and state replays passed. Cartridge data matched for all 67 devices with known sizes. The two [revision 0 input movies](TECHNICAL.md#local-game-observations) matched five frame hashes. |
-| [Offline timing](TECHNICAL.md#browser-frame-budget) | Three runs of 600 presentations on the reference host recorded no dropped presentations or audio underruns. |
+| [Optional local games](TECHNICAL.md#save-verification) | 81/81 short startup and state replays passed. Cartridge data matched for all 67 devices with known sizes. The three [revision 0 input movies](TECHNICAL.md#local-game-observations) matched nine frame hashes. |
+| [RC1 timing baseline](TECHNICAL.md#browser-frame-budget) | Three runs of 600 presentations on the reference host recorded no dropped presentations or audio underruns. |
 
 ## Known limits
 

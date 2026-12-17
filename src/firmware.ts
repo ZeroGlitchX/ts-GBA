@@ -181,9 +181,23 @@ const interruptCheck = 0x03007ff8;
 
 export class DirectServices {
     private mask = 0;
+    private irqDepth = 0;
+
+    // Cartridge handlers can re-enable IRQs while a BIOS wait is suspended.
+    // A nested return resumes the interrupted handler, which may still need
+    // to set the BIOS flag before the waiting caller can continue.
+    enterIrq() {
+        if (this.mask) this.irqDepth++;
+    }
+
+    leaveIrq(bus: Bus) {
+        if (!this.mask) return;
+        if (this.irqDepth) this.irqDepth--;
+        if (!this.irqDepth) this.resume(bus);
+    }
 
     // IntrWait uses the BIOS work area updated by cartridge IRQ handlers, not IF.
-    resume(bus: Bus) {
+    private resume(bus: Bus) {
         if (!this.mask) return;
         const flags = bus.loadHalf(interruptCheck);
         if (flags & this.mask) {
@@ -202,6 +216,7 @@ export class DirectServices {
                 break;
             case 4: // IntrWait
             case 5: // VBlankIntrWait
+                this.irqDepth = 0;
                 this.mask = id === 5 ? 1 : r[1] & 0x3fff;
                 bus.io.ime = 1;
                 if (id === 5 || r[0]) bus.storeHalf(interruptCheck, bus.loadHalf(interruptCheck) & ~this.mask);
