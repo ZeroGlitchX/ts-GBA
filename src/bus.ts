@@ -55,7 +55,9 @@ export class Bus {
     private buffered = 0;
     private progress = 0;
 
-    constructor(image: Uint8Array, private readonly observe?: BusObserver, bios: Uint8Array = new Uint8Array(0x4000)) {
+    constructor(image: Uint8Array, private readonly observe?: BusObserver, bios: Uint8Array = new Uint8Array(0x4000),
+                readonly sram?: Uint8Array) {
+        if (sram && sram.length !== 0x8000) throw new RangeError("SRAM must be 32 KiB");
         if (!image.length || image.length > maxRomSize) throw new RangeError("Invalid Game Pak size");
         if (bios.length !== 0x4000) throw new RangeError("BIOS must be exactly 16 KiB");
         this.rom = new DataView(image.buffer, image.byteOffset, image.byteLength);
@@ -147,6 +149,18 @@ export class Bus {
 
     // Address is aligned before the physical access. ARM rotates only single loads.
     private access(address: number, width: Width, sequential: boolean, kind: Access, write?: number) {
+        // Game Pak SRAM is an 8-bit bus. Even a wide transfer drives only one byte.
+        // DMA cannot access SRAM. Those transfers follow the open bus path below.
+        if ((address >>> 25) === 7 && this.sram && kind !== "dma-read" && kind !== "dma-write") {
+            const clocks = firstWait[this.io.waitcnt & 3];
+            this.flush();
+            const offset = address & 0x7fff;
+            const value = write === undefined ? this.sram[offset] : lane(write, address & (width / 8 - 1), 8);
+            if (write !== undefined) this.sram[offset] = value;
+            this.observe?.({ cycle: this.cycles, clocks, kind, address: address >>> 0, value, width: 8, sequential: false });
+            this.io.advance(clocks);
+            return value * (width === 32 ? 0x01010101 : width === 16 ? 0x0101 : 1);
+        }
         address = (address & -(width / 8)) >>> 0;
         const region = address >>> 24;
         if (region >= 8 && region <= 13) {
@@ -215,7 +229,10 @@ export class Bus {
     }
 
     loadWord(address: number) { return rotate(this.access(address, 32, false, "read"), address); }
-    loadHalf(address: number) { return rotate(this.access(address, 16, false, "read"), address & 1); }
+    loadHalf(address: number) {
+        const data = this.access(address, 16, false, "read");
+        return address >>> 25 === 7 && this.sram ? data : rotate(data, address & 1);
+    }
     loadByte(address: number) { return this.access(address, 8, false, "read"); }
     loadSignedHalf(address: number) {
         return address & 1 ? (this.loadByte(address) << 24) >> 24 : (this.loadHalf(address) << 16) >> 16;

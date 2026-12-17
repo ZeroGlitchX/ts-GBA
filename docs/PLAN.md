@@ -45,7 +45,7 @@ The [original trace](TECHNICAL.md#reading-the-trace) remains a regression test f
 
 **Verified** — The [graphics tests](TECHNICAL.md#native-graphics) matched 38,400 pixel values and a separate expected frame hash for each mode. HBlank DMA held a single bright row at 73 through 600 frames. A separate VCOUNT interrupt test changed the backdrop at row 76. The four pinned programs each drew the expected mode 4 result screen. Type checks, 68 local tests and both offline Chrome entry points passed.
 
-**Try it** — Open the [standalone build](../README.md#open-the-preview), choose **Try demo** and rotate [Orbit](orbit.png) with L/R or Q/W. The demo drives video and keypad registers directly, with audio added in Milestone 4. Exact hardware contention and register latch delays remain open.
+**Try it** — Open the [standalone build](../README.md#open-the-emulator), choose **Try demo** and rotate [Orbit](orbit.png) with L/R or Q/W. The demo drives video and keypad registers directly, with audio added in Milestone 4. Exact hardware contention and register latch delays remain open.
 
 ## 4. Produce timed sound
 
@@ -60,10 +60,16 @@ The [original trace](TECHNICAL.md#reading-the-trace) remains a regression test f
 
 ## 5. Play a complete scene
 
-- [ ] Wire the machine to the console. Keep Start separate from Pause. Validate full images before replacing the active session. Support the first profile's SRAM.
-- [ ] Record a reproducible input movie with a transition. Compare native video, audio and machine state with presentation enabled and suppressed.
+- [x] Wire the machine to the console. Keep Start separate from Pause. Validate full images before replacing the active session. Support the first profile's SRAM.
+- [x] Record a reproducible input movie with a transition. Compare native video, audio and machine state with presentation enabled and suppressed.
 
 **Exit** — Run the generated scene and record the local game observations separately. Benchmark 600 frames after warm-up with host, browser, median, p95, worst frame, dropped presentations and audio underruns. Compare against 16.743 ms per frame and keep a baseline before optimizing.
+
+**Verified** — The [generated ARM cartridge](TECHNICAL.md#cartridge-playback) switched between two landscapes and remembered its page on Reset. A 600-frame replay matched native video, stereo PCM and machine fingerprints with host output enabled and suppressed. Both offline pages passed. All 92 local tests and four pinned external programs passed.
+
+**Local observations** — The [two recorded sequences](TECHNICAL.md#local-game-observations) reached a race in F-Zero Maximum Velocity and a room transition in Metroid Fusion. Both exercised SRAM. The [Chrome baseline](TECHNICAL.md#browser-frame-budget) records the cost of the generated scene and two separate opening sequences.
+
+**Limits** — SRAM lasts for the current cartridge session. Compatibility outside the tested scenes remains open. Direct firmware services are approximate.
 
 ## 6. Preserve progress and extend Game Paks
 

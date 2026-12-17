@@ -83,8 +83,8 @@ Each Game Pak window selects its own first and subsequent waits. The optional ei
 
 ## Boot profiles
 
-- `Arm7tdmi.directEntry(image, observe?)` starts at `08000000` with System, IRQ and Supervisor stack pointers at `03007F00`, `03007FA0` and `03007FE0`. The [direct services](../src/firmware.ts) implement Halt, IntrWait, VBlankIntrWait, Div, DivArm, Sqrt, CpuSet and CpuFastSet. Unknown calls stop with the service number, caller PC and clock. An original ARM stub at `18` saves registers and calls the cartridge handler through `03007FFC`. The handler must acknowledge IF. IntrWait also needs the handler to update `03007FF8`. Direct entry models firmware readback at boot and on service and IRQ returns using the [protected-read observations](https://github.com/jsmolka/gba-tests/blob/a7113b67e63f83a9b321696ddd7042ccfad6c881/bios/bios.asm).
-- `Arm7tdmi.reset(image, bios, observe?)` requires a local 16 KiB byte array. It starts in ARM Supervisor mode at zero with CPSR `D3`. Firmware executes through the CPU, including SWI, IRQ and undefined instruction vectors. Reads from outside firmware see the last BIOS fetch. The [reset regression](../tests/armv4t.test.mjs) generates a tiny vector table, enters the cartridge and returns from two exceptions. A supplied file's size alone cannot establish its identity. No proprietary firmware was used or distributed.
+- `Arm7tdmi.directEntry(image, observe?, sram?)` starts at `08000000` with System, IRQ and Supervisor stack pointers at `03007F00`, `03007FA0` and `03007FE0`. The [direct services](../src/firmware.ts) implement Halt, IntrWait, VBlankIntrWait, Div, DivArm, Sqrt, CpuSet, CpuFastSet, LZ77, run-length expansion and MidiKey2Freq. Unknown calls stop with the service number, caller PC and clock. An original ARM stub at `18` saves registers and calls the cartridge handler through `03007FFC`. The handler must acknowledge IF. IntrWait also needs the handler to update `03007FF8`. Direct entry models firmware readback at boot and on service and IRQ returns using the [protected-read observations](https://github.com/jsmolka/gba-tests/blob/a7113b67e63f83a9b321696ddd7042ccfad6c881/bios/bios.asm).
+- `Arm7tdmi.reset(image, bios, observe?, sram?)` requires a local 16 KiB byte array. It starts in ARM Supervisor mode at zero with CPSR `D3`. Firmware executes through the CPU, including SWI, IRQ and undefined instruction vectors. Reads from outside firmware see the last BIOS fetch. The [reset regression](../tests/armv4t.test.mjs) generates a tiny vector table, enters the cartridge and returns from two exceptions. A supplied file's size alone cannot establish its identity. No proprietary firmware was used or distributed.
 
 ## Interrupt and DMA traces
 
@@ -139,7 +139,7 @@ Milestone 3 adds contention on video accesses. This shifts the phase of the VBla
 
 ### Accuracy limits
 
-These results establish a reproducible software baseline. Physical timing, commercial firmware boot and gameplay remain unverified. IRQ entry and DMA grants occur at instruction boundaries, with DMA priority rechecked between units. Precise bus arbitration, prefetch stalls, timer enable phase, open bus after DMA and separate HBlank signal offsets still need board measurements. Direct service timing is approximate. STOP, video capture DMA and backup devices remain outside this implementation.
+These results establish a reproducible software baseline. Physical timing and commercial firmware boot remain unverified. See [local game observations](#local-game-observations) for playback results. IRQ entry and DMA grants occur at instruction boundaries, with DMA priority rechecked between units. Precise bus arbitration, prefetch stalls, timer enable phase, open bus after DMA and separate HBlank signal offsets still need board measurements. Direct service timing is approximate. STOP, video capture DMA, flash and EEPROM remain outside this implementation.
 
 ## Native graphics
 
@@ -212,11 +212,69 @@ The [Chrome test](../tests/audioBrowser.mjs) opens a second tab without Playwrig
 
 The [portrait layout](../assets/shells/portrait.css) uses a 240 × 160 display with L and R on the front. [Classic and Solid](../assets/shells/README.md) reuse the same HTML, switches and screen. The build inlines only the selected styles and keeps the archive screenshots separate.
 
-The browser entry point is [main.ts](../src/main.ts). The [cartridge header reader](../src/cartridge.ts) and [gamepad mappings](../src/gamepads.ts) also type-check without DOM libraries. [input.ts](../src/input.ts) merges keyboard, captured pointers and one selected gamepad by source. Releasing one source leaves any others intact. The console's `data-keyinput` shows the ten active-low bits for inspection. Milestone 5 will connect these inputs to the headless machine.
+The browser entry point is [main.ts](../src/main.ts). The [cartridge header reader](../src/cartridge.ts) and [gamepad mappings](../src/gamepads.ts) also type-check without DOM libraries. [input.ts](../src/input.ts) merges keyboard, captured pointers and one selected gamepad by source. Releasing one source leaves any others intact. The console's `data-keyinput` shows the ten active-low bits for inspection. Each cartridge frame samples that same held mask. Pause belongs to the host and never changes KEYINPUT.
 
 [Gamepad setup](../src/padSetup.ts) retains the previous automatic choice while connected. A pinned device waits for its return. Profiles use browser ID, mapping, button and axis counts and an occurrence number. Two identical controllers may swap identity when both disconnect and reconnect in a different order. Raw devices can use different button numbers, so try the guided sequence before concluding a physical button is faulty.
 
 [Browser checks](../tests/preview.mjs) run with `npm run test:browser` and no networking. Milestone 4 rechecked the default layout and Orbit on Chrome 159.0.8154.58 on Linux, including rotation, pause, reset, eject and replacement with a valid cartridge. Milestone 1 covered all three shells. The development page and inline HTML passed with Portrait, Classic and Solid in both themes at 1440 × 900, 1280 × 720, 1024 × 768, 768 × 1024, 390 × 844 and 320 × 640. The script checks the embedded art against the source PNG, keyboard focus and release, touch diagonals with B and L, cancellation, a simulated standard Xbox pad and a raw 8BitDo profile, guided setup, pinning, reconnect, reload, file replacement, eject, audio controls and fallback with storage and gamepad access blocked. The two standalone entry points were byte-identical for each layout. The sound check uses the emulated pulse channels. Physical controllers, speakers and mobile hardware still need hands-on testing.
+
+## Cartridge playback
+
+[Machine](../src/machine.ts) owns the inserted image, session SRAM and a fresh CPU at power-on or Reset. Each step advances to the next cumulative multiple of 280,896 clocks. Excess cycles from an instruction or DMA transfer carry into the next frame. The browser can render just the last frame in a short catch-up batch. After a long stall it resets the host deadline. The emulated devices always advance together.
+
+Insertion checks the extension, 32 MiB limit, actual byte count, registration complement and branch target. A new machine runs one frame before replacement. A failed read, bad header or first-frame trap preserves the previous machine, its pause state and SRAM. Later faults stop playback and report the failing call. The browser tests cover these paths, a pending read overtaken by Eject, keyboard and simulated gamepad Start, pause, reset and cartridge replacement. Format checks cannot establish the integrity of an entire payload.
+
+### Session SRAM and firmware
+
+An unambiguous versioned `SRAM` or `SRAM_F` marker enables 32 KiB initialized to `FF`. The low 15 address bits select one byte across `0E000000–0FFFFFFF`. WAITCNT bits 0–1 select the wait. A wide load repeats the addressed byte and a wide store writes one lane. DMA cannot reach SRAM in this model. See the [AGB programming manual](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf) on Game Pak access and [GBATEK](https://mgba-emu.github.io/gbatek/) on SRAM access widths and DMA. Flash, EEPROM, conflicting and missing markers leave SRAM disconnected. The UI identifies unsupported or unknown devices. Eject, successful replacement or page reload discards this session's bytes.
+
+[Direct firmware calls](../src/firmware.ts) implement LZ77 (`11`, `12`) and run-length expansion (`14`, `15`) through bus accesses. The VRAM variants pack halfwords. Direct entry bounds output to 256 KiB and rejects impossible back-references. The [GBATEK BIOS functions](https://mgba-emu.github.io/gbatek/) describe the stream formats. MidiKey2Freq (`1F`) uses the base word at wave offset 4 and the [pitch formula](https://docs.rs/m4a/latest/m4a/freq/fn.midi_key_to_freq.html). These services approximate firmware timing. Exact rounding, malformed input and overlapping VRAM edge cases still need hardware checks.
+
+### Generated scene replay
+
+Run `npm run scene` to create `dist/Twin-Peaks.gba`. The [ARM program](../tests/scene.mjs) uploads two indexed landscapes with DMA3, starts a pulse, waits for VBlank and reads the keypad. Start selects the night page and B returns to daylight. One byte of SRAM preserves the selected page across Reset.
+
+`npm run replay` runs [both passes](../tests/replay.test.mjs) from fresh SRAM. The movie holds Start on frames 20–24 and B on frames 90–94, counting from 1. The changes appear on frames 21 and 91. One pass converts every frame to RGBA and sends samples through the real audio adapter with a simulated device clock. The other collects native output only. The passes matched at both transitions and frame 600, including the CPU pipeline, device state, memory and SRAM. The test fingerprints enumerable fields and binary views for comparisons within the same build. Save-state compatibility is a separate milestone.
+
+| Output over 600 frames | SHA-256 |
+| --- | --- |
+| 600 little-endian BGR555 frames | `44b577c7d82606b6b8fbbaf273fa9626ddeb47252f0615073f25e718060e4f98` |
+| 329,175 signed little-endian stereo pairs | `fae475fd19789ca54efe824ac177eaccf51279bae9fab684124d49d23233ab07` |
+
+### Local game observations
+
+[Optional input movies](../scripts/play.mjs) run with `npm run play -- /path/to/file.gba`. Both observations used revision 0, direct entry and fresh session SRAM. The table shows the first 16 hexadecimal digits of each native frame hash. A second run matched the full hashes of the inspected frames.
+
+| Game | Frame | Observation | SHA-256 prefix |
+| --- | ---: | --- | --- |
+| F-Zero Maximum Velocity, AFZE | 2,277 | Bianca City start signal | `a7ec89c368c251e4` |
+| AFZE | 2,377 | Accelerating on the track | `e6855a593d0c3fbb` |
+| AFZE | 2,637 | Steering left | `e1db2b7b579ec19c` |
+| Metroid Fusion, AMTP | 22,290 | Leaving the navigation room | `f354d7095c033427` |
+| AMTP | 22,400 | Corridor after the transition | `5a6db486596302eb` |
+
+For a separate 360-frame idle boot, run `npm run play -- --sram /path/to/file.gba`. Observed CPU activity in the backup region confirms that both programs accessed the device. This check covers startup traffic only. Full-game compatibility and persistent saves remain unverified.
+
+| Code | CPU reads | CPU writes | First read clock | First write clock |
+| --- | ---: | ---: | ---: | ---: |
+| AFZE | 30,176 | 28,800 | 453,661 | 469,733 |
+| AMTP | 33,072 | 60,832 | 585,511 | 583,418 |
+
+### Browser frame budget
+
+The [standalone benchmark](../scripts/benchmark.mjs) runs with `npm run benchmark` for Twin Peaks or `npm run benchmark -- /path/to/file.gba` for an optional local cartridge. Baseline host was Linux 7.0.0-48-generic x64, AMD Ryzen 7 260 with Radeon 780M Graphics, offline headless Chrome 159.0.8154.58. Each sample covers the animation callback including emulation, audio scheduling, conversion and canvas submission. GPU composition and physical speaker output are outside the measurement.
+
+After 120 warm-up presentations, each run measured the next 600 with no input. The two local runs measure opening sequences. Gameplay observations above used longer, separate input movies. All three runs stayed within the **16.743 ms** budget on this host.
+
+| Workload | Median ms | p95 ms | Worst ms | Dropped presentations | Audio underruns |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Twin Peaks | 1.6 | 2.2 | 3.5 | 0 | 0 |
+| F-Zero Maximum Velocity | 9.1 | 9.9 | 12.7 | 0 | 0 |
+| Metroid Fusion | 2.4 | 3.4 | 4.9 | 0 | 0 |
+
+A repeat of Twin Peaks after the final cartridge validation change measured 1.5 ms median, 2.1 ms p95 and 3.0 ms worst. Chrome presented one catch-up batch that skipped an intermediate frame. The audio queue recorded zero underruns.
+
+The benchmark replays animation timestamps through the same [frame clock](../src/display.ts) to count intermediate frames skipped in a catch-up batch. An underrun means a new Web Audio block was scheduled after the previous one had already ended. No callback gap exceeded four frame intervals during these measurements. Results depend on the browser and host load.
 
 ## Local cartridge survey
 
@@ -230,6 +288,6 @@ The browser entry point is [main.ts](../src/main.ts). The [cartridge header read
 | No recognized save marker | 4 |
 | SIIRTC version marker | 0 |
 
-Compute the complement by summing bytes `A0` through `BC` inclusive, adding `19` hexadecimal, then negating modulo 256. Compare with byte `BD`. The preview accepts a nonstandard fixed byte when a plausible ARM branch enters the supplied file and flags this case. It does not require a manufacturer logo. Neither branch shape nor a matching header proves that hardware will boot the image.
+Compute the complement by summing bytes `A0` through `BC` inclusive, adding `19` hexadecimal, then negating modulo 256. Compare with byte `BD`. Playback requires a valid complement and an in-range ARM branch. A nonstandard fixed byte produces an advisory. It does not require a manufacturer logo. Neither branch shape nor a matching header proves that hardware will boot the image.
 
 [The survey script](../scripts/inspect.mjs) searches raw bytes for versioned library names. A marker can be unused and a custom driver can have none. Confirm backup hardware with observed transactions. Useful local follow-ups include AA2P for EEPROM, AMKP for flash, and AX4P for banked flash. Keep the four unknowns visible in future compatibility runs. Never infer that a game cannot save solely from a missing string.

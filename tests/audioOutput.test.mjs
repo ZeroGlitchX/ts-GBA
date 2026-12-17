@@ -1,34 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AudioOutput } from "../dist/audioOutput.js";
+import { withAudio } from "./audioHost.mjs";
 
 // A deliberately stationary device clock lets the producer outrun playback.
 test("host conversion averages high-rate input, bounds the lead and discards partial blocks on reset", async () => {
-    const sources = [];
-    const previous = globalThis.AudioContext;
-    globalThis.AudioContext = class {
-        currentTime = 0;
-        state = "running";
-        resume() {}
-        createGain() { return { gain: {}, connect() {} }; }
-        createBuffer(channels, length, rate) {
-            assert.deepEqual([channels, length, rate], [2, 512, 32768]);
-            return {
-                duration: length / rate,
-                copyToChannel(samples, side) { this[side] = samples.slice(); }
-            };
-        }
-        createBufferSource() {
-            return {
-                connect() {}, disconnect() {},
-                start(when) { this.when = when; sources.push(this); },
-                stop() { this.stopped = true; }
-            };
-        }
-    };
-    try {
-        const output = new AudioOutput();
-        await output.enable();
+    await withAudio((output, sources) => {
         const emit = (value, rate = 32768) => output.sample(value, -value, rate, 0);
         emit(256, 65536);
         emit(0, 65536);
@@ -46,8 +22,5 @@ test("host conversion averages high-rate input, bounds the lead and discards par
         for (let i = 0; i < 512; i++) emit(-16);
         assert.equal(sources.length, 4);
         assert.ok(sources.at(-1).buffer[0].every(sample => sample === -16 / 512));
-    } finally {
-        if (previous === undefined) delete globalThis.AudioContext;
-        else globalThis.AudioContext = previous;
-    }
+    });
 });

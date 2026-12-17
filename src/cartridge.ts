@@ -32,3 +32,30 @@ export function previewHeader(data: Uint8Array, size: number) {
     if (!info.complement && info.fixed) throw new Error("Header complement mismatch. Check the cartridge file.");
     return info;
 }
+
+export type Backup = "SRAM" | "EEPROM" | "Flash" | "Unknown";
+
+// Scan the complete image for versioned library signatures without converting a
+// 32 MiB ROM to a string. Conflicting signatures cannot identify a save device.
+function backupType(image: Uint8Array): Backup {
+    let found: Backup | undefined;
+    for (let i = image.indexOf(0x56); i >= 0 && i + 3 < image.length; i = image.indexOf(0x56, i + 1)) {
+        if (image[i - 1] !== 0x5f) continue;
+        const name = String.fromCharCode(...image.subarray(Math.max(0, i - 9), i + 4));
+        const tag = /(SRAM(?:_F)?|EEPROM|FLASH(?:512|1M)?)_V[0-9]{3}$/.exec(name)?.[1];
+        if (!tag) continue;
+        const current = tag.startsWith("SRAM") ? "SRAM" : tag === "EEPROM" ? "EEPROM" : "Flash";
+        if (found && found !== current) return "Unknown";
+        found = current;
+    }
+    return found ?? "Unknown";
+}
+
+export function inspectImage(bytes: Uint8Array, expectedSize = bytes.length) {
+    if (bytes.length !== expectedSize) throw new Error("Incomplete cartridge read.");
+    const info = previewHeader(bytes, bytes.length);
+    if (bytes.length < headerSize + 4) throw new Error("Incomplete cartridge payload.");
+    if (!info.branch) throw new Error("Cartridge entry must branch into the supplied ROM.");
+    if (!info.complement) throw new Error("Header complement mismatch. Check the cartridge file.");
+    return { ...info, backup: backupType(bytes) };
+}

@@ -24,7 +24,7 @@
                 <div class="bezel">
                     <div class="screen" data-display="pixel">
                         <img src="assets/standby.png" id="art" alt="" hidden>
-                        <canvas width="240" height="160" role="img" aria-label="A striped lighthouse overlooking a sunset sea"></canvas>
+                        <canvas tabindex="-1" width="240" height="160" role="img" aria-label="A striped lighthouse overlooking a sunset sea"></canvas>
                         <button id="open-screen" aria-label="Choose a Game Boy Advance cartridge file">
                             <span id="prompt">Insert cartridge</span>
                             <span id="hint">Click or drop a .gba file</span>
@@ -78,7 +78,7 @@
                     <span id="metadata" role="status">Drop a .gba file</span>
                 </div>
                 <button id="demo" title="Try Orbit, the built-in graphics demo">Try demo</button>
-                <span id="info-status" hidden>Preview</span>
+                <span id="info-status" hidden>Playing</span>
                 <button id="eject" title="Eject cartridge" aria-label="Eject cartridge" hidden>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14l8-10 8 10zM4 19h16"/></svg>
                 </button>
@@ -128,8 +128,8 @@
                         State
                     </label>
                     <select id="save-slot" aria-label="Save slot" disabled><option>Slot 1</option></select>
-                    <button id="save-state" title="Save requires a running game" disabled>Save</button>
-                    <button id="load-state" title="Load requires a running game" disabled>Load</button>
+                    <button id="save-state" title="Save states are not available yet" disabled>Save</button>
+                    <button id="load-state" title="Save states are not available yet" disabled>Load</button>
                 </div>
                 <p id="storage-warning" role="alert" hidden>Storage is unavailable. Settings will last for this session.</p>
                 <div class="row">
@@ -161,7 +161,7 @@
     <dialog id="help" aria-labelledby="help-title">
         <div class="eyebrow"><i aria-hidden="true"></i>ts-GBA</div>
         <h2 id="help-title">Controls</h2>
-        <p>This preview reads the header of a local .gba file. Game execution, pause, reset and save states are still in development.</p>
+        <p>Open a local .gba file to play. Enter sends Start to the game. Pause stops the console. Reset restarts the game and keeps session SRAM. Ejecting, replacing or reloading clears it.</p>
         <p>Try a key, slide across the D-pad or hold several controls together. Press <strong>Test</strong> beside Volume for a short speaker check.</p>
         <dl id="key-guide"></dl>
         <p>Connect a controller and press a button, then open <strong>Gamepad → Set up</strong>. GBA positions use the right button for A and the lower button for B. Xbox labels swap them. Use <strong>Test buttons</strong> to map a raw controller.</p>

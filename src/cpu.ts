@@ -40,14 +40,14 @@ export class Arm7tdmi extends ArmState {
         }
     }
 
-    static directEntry(image: Uint8Array, observe?: BusObserver) {
+    static directEntry(image: Uint8Array, observe?: BusObserver, sram?: Uint8Array) {
         if (image.length < 8) throw new RangeError("Direct entry needs two ARM words");
-        return new Arm7tdmi(new Bus(image, observe, directVectors()), new DirectServices());
+        return new Arm7tdmi(new Bus(image, observe, directVectors(), sram), new DirectServices());
     }
 
-    static reset(image: Uint8Array, bios: Uint8Array, observe?: BusObserver) {
+    static reset(image: Uint8Array, bios: Uint8Array, observe?: BusObserver, sram?: Uint8Array) {
         if (!bios) throw new RangeError("Reset requires a local BIOS");
-        return new Arm7tdmi(new Bus(image, observe, bios));
+        return new Arm7tdmi(new Bus(image, observe, bios, sram));
     }
 
     get opcode() { return this.execute; }

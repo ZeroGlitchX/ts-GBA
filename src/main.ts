@@ -2,19 +2,19 @@ import { element, load, save } from "./dom.js";
 import { setupInput } from "./input.js";
 import { AudioOutput } from "./audioOutput.js";
 import { SoundCheck } from "./music.js";
-import { masterClock } from "./sound.js";
 import { Orbit } from "./orbit.js";
-import { frameClocks } from "./video.js";
 import { keyInput } from "./gamepads.js";
-import { headerSize, previewHeader } from "./cartridge.js";
+import { Machine } from "./machine.js";
+import { convertFrame, FrameClock } from "./display.js";
+import { maxRomSize } from "./cartridge.js";
 
 const screen = document.querySelector(".screen")!;
 const canvas = document.querySelector("canvas")!;
 const art = element<HTMLImageElement>("art");
 const standbyLabel = canvas.getAttribute("aria-label")!;
-let orbit: Orbit | undefined;
+let active: Orbit | Machine | undefined;
 function drawStandby() {
-    if (orbit || !art.naturalWidth) return;
+    if (active || !art.naturalWidth) return;
     canvas.getContext("2d")!.drawImage(art, 0, 0);
 }
 if (art.complete && art.naturalWidth) drawStandby();
@@ -121,140 +121,160 @@ const demo = element<HTMLButtonElement>("demo");
 const pause = element<HTMLButtonElement>("pause-btn");
 const reset = element<HTMLButtonElement>("reset-btn");
 const openScreen = element("open-screen");
-const previewStatus = element("info-status");
+const status = element("info-status");
 let selection = 0;
 let held = 0;
 let animation = 0;
-let deadline = 0;
+const clock = new FrameClock();
 let paused = false;
-const interval = frameClocks * 1000 / masterClock;
 const context2d = canvas.getContext("2d")!;
 const pixels = context2d.createImageData(240, 160);
 
 function present(frame: Uint16Array) {
-    const data = pixels.data;
-    for (let i = 0; i < frame.length; i++) {
-        const p = frame[i];
-        data[i * 4] = (p & 31) * 255 / 31;
-        data[i * 4 + 1] = ((p >> 5) & 31) * 255 / 31;
-        data[i * 4 + 2] = (p >> 10) * 255 / 31;
-        data[i * 4 + 3] = 255;
-    }
+    convertFrame(frame, pixels.data);
     context2d.putImageData(pixels, 0, 0);
 }
 
 function schedule() {
     cancelAnimationFrame(animation);
-    deadline = 0;
-    if (!document.hidden && (check || (orbit && !paused))) animation = requestAnimationFrame(tick);
+    clock.reset();
+    if (!document.hidden && (check || (active && !paused))) animation = requestAnimationFrame(tick);
 }
 
 function tick(now: number) {
     if (document.hidden) return;
-    if (!deadline || now - deadline > 3 * interval) deadline = now;
     let frame;
-    while (now >= deadline) {
-        if (orbit && !paused) frame = orbit.step(held);
+    for (let due = clock.due(now); due > 0; due--) {
+        if (active && !paused) {
+            try {
+                frame = active.step(held);
+            } catch (error) {
+                stopOnError(error);
+                return;
+            }
+        }
         if (check && !check.step()) {
             check = undefined;
             soundTest.disabled = false;
             soundTest.textContent = "Test";
         }
-        deadline += interval;
     }
     if (frame) present(frame);
-    if (check || (orbit && !paused)) animation = requestAnimationFrame(tick);
+    if (check || (active && !paused)) animation = requestAnimationFrame(tick);
 }
 
 document.addEventListener("visibilitychange", () => {
     clearAudio();
-    if (!document.hidden && orbit && !paused) void enableAudio();
+    if (!document.hidden && active && !paused) void enableAudio();
     schedule();
 });
 
-function pauseDemo(value: boolean) {
+function setPaused(value: boolean) {
     paused = value;
     clearAudio();
-    if (orbit && !paused) void enableAudio();
+    if (active && !paused && !document.hidden) void enableAudio();
+    if (active instanceof Machine) document.body.dataset.state = paused ? "paused" : "selected";
+    status.textContent = paused ? "Paused" : "Playing";
     pause.querySelector("span")!.textContent = paused ? "Resume" : "Pause";
     pause.querySelector("path")!.setAttribute("d", paused ? "M7 5l11 7-11 7Z" : "M8 5v14M16 5v14");
     schedule();
 }
 
-function stopDemo() {
-    if (!orbit) {
-        clearAudio();
-        schedule();
-        return;
-    }
-    orbit = undefined;
-    pauseDemo(false);
-    pause.disabled = reset.disabled = true;
-    reset.title = "Restart cartridge";
-    eject.title = eject.ariaLabel = "Eject cartridge";
-    canvas.setAttribute("aria-label", standbyLabel);
-    openScreen.hidden = false;
-    drawStandby();
+function stopOnError(error: unknown) {
+    setPaused(true);
+    pause.disabled = true;
+    document.body.dataset.state = "stopped";
+    status.textContent = "Stopped";
+    report(error instanceof Error ? error.message : "Cartridge execution stopped.");
+}
+
+function playSample(left: number, right: number, rate: number, cycle: number) {
+    if (!check) audio.sample(left, right, rate, cycle);
+}
+
+function begin(session: Machine | Orbit, firstFrame: Uint16Array) {
+    active = session;
+    const cartridge = session instanceof Machine;
+    demo.hidden = openScreen.hidden = true;
+    note.hidden = status.hidden = !cartridge;
+    eject.hidden = pause.disabled = reset.disabled = false;
+    eject.title = eject.ariaLabel = cartridge ? "Eject cartridge" : "Exit demo";
+    reset.title = cartridge ? "Restart cartridge" : "Restart demo";
+    if (!cartridge) document.body.dataset.state = "demo";
+    report();
+    setPaused(false);
+    present(firstFrame);
+    canvas.focus({ preventScroll: true });
 }
 
 function startDemo() {
     selection++;
-    orbit = new Orbit((left, right, rate, cycle) => {
-        if (!check) audio.sample(left, right, rate, cycle);
-    });
-    demo.hidden = previewStatus.hidden = note.hidden = openScreen.hidden = true;
+    const orbit = new Orbit(playSample);
     title.textContent = "Orbit";
     title.title = "Built-in graphics demo";
     metadata.textContent = "L/R or Q/W to rotate";
     canvas.setAttribute("aria-label", "Orbit. A survey ship flies between a ringed planet and a blue moon.");
-    eject.hidden = pause.disabled = reset.disabled = false;
-    eject.title = eject.ariaLabel = "Exit demo";
-    reset.title = "Restart demo";
-    document.body.dataset.state = "demo";
-    report();
-    pauseDemo(false);
-    present(orbit.step(0));
+    begin(orbit, orbit.step(0));
 }
-demo.onclick = () => { startDemo(); pause.focus(); };
-pause.onclick = () => pauseDemo(!paused);
-reset.onclick = startDemo;
+demo.onclick = startDemo;
+pause.onclick = () => {
+    setPaused(!paused);
+    canvas.focus({ preventScroll: true });
+};
+reset.onclick = () => {
+    if (!(active instanceof Machine)) return startDemo();
+    selection++;
+    try {
+        active.reset();
+        begin(active, active.step(0));
+    } catch (error) {
+        stopOnError(error);
+    }
+};
 
-async function preview(file: File) {
+async function insert(file: File) {
     const id = ++selection;
     try {
         if (!/\.gba$/i.test(file.name)) throw new Error("Choose an uncompressed .gba file.");
-        const bytes = await file.slice(0, headerSize).arrayBuffer();
+        if (file.size > maxRomSize) throw new Error("Choose a raw .gba file up to 32 MiB.");
+        const bytes = await file.arrayBuffer();
         if (id !== selection) return;
-        const info = previewHeader(new Uint8Array(bytes), file.size);
-        stopDemo();
-        demo.hidden = true;
-        previewStatus.hidden = false;
+        // Boot in isolation. A failed read, invalid image or first-frame trap
+        // leaves the old machine, SRAM, screen and audio queue untouched.
+        const candidate = new Machine(new Uint8Array(bytes), file.size);
+        const firstFrame = candidate.step(0);
+        candidate.output = playSample;
+        const info = candidate.info;
         title.textContent = info.title || file.name;
         title.title = file.name;
         const size = file.size / 1048576;
         metadata.textContent = [info.code, size < 1 ? Math.ceil(file.size / 1024) + " KiB" : +size.toFixed(2) + " MiB",
             "Rev " + info.version].filter(Boolean).join(" · ");
         note.textContent = (info.fixed ? "" : "Nonstandard header. ") +
-            "Cartridge preview only. Game execution is still in development.";
-        eject.hidden = note.hidden = false;
-        element("prompt").textContent = "Cartridge ready";
-        element("hint").textContent = "Preview only · Click to replace";
-        document.body.dataset.state = "selected";
-        report();
+            (info.backup === "SRAM" ? "SRAM lasts until you eject, replace the cartridge or reload this page."
+                : info.backup === "Unknown" ? "Save device unknown. Cartridge saves are unavailable."
+                : info.backup + " saves are not supported yet.");
+        canvas.setAttribute("aria-label", title.textContent);
+        begin(candidate, firstFrame);
     } catch (e) {
         if (id === selection) report(e instanceof Error ? e.message : "Could not read the file.");
     }
 }
 eject.onclick = () => {
     selection++;
-    stopDemo();
+    active = undefined;
+    setPaused(false);
+    pause.disabled = reset.disabled = true;
+    reset.title = "Restart cartridge";
+    eject.title = eject.ariaLabel = "Eject cartridge";
+    canvas.setAttribute("aria-label", standbyLabel);
+    openScreen.hidden = false;
+    drawStandby();
     demo.hidden = false;
-    previewStatus.hidden = true;
+    status.hidden = true;
     title.textContent = "No ROM loaded";
     title.title = "";
     metadata.textContent = "Drop a .gba file";
-    element("prompt").textContent = "Insert cartridge";
-    element("hint").textContent = "Click or drop a .gba file";
     eject.hidden = note.hidden = true;
     delete document.body.dataset.state;
     report();
@@ -263,7 +283,7 @@ eject.onclick = () => {
 element("load-rom").onclick = element("open-screen").onclick = () => picker.click();
 picker.onchange = () => {
     const file = picker.files?.[0];
-    if (file) void preview(file);
+    if (file) void insert(file);
     picker.value = "";
 };
 window.ondragover = event => {
@@ -278,7 +298,7 @@ window.ondrop = event => {
     document.body.classList.remove("dragging");
     if (document.querySelector("dialog[open]")) return;
     const file = event.dataTransfer?.files[0];
-    if (file) void preview(file);
+    if (file) void insert(file);
 };
 
 const help = element<HTMLDialogElement>("help");

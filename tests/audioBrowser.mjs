@@ -74,6 +74,7 @@ export async function checkAudio(browser) {
         assert.equal((await evaluate("stats()")).queued, 0);
         await evaluate('document.querySelector("#demo").click()');
         await until("stats().queued > 0");
+        const replaced = (await evaluate("stats()")).stopped;
         await evaluate(`(() => {
             const transfer = new DataTransfer();
             const bytes = new Uint8Array([` + fixture().join(",") + `]);
@@ -81,7 +82,8 @@ export async function checkAudio(browser) {
             window.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer }));
         })()`);
         await until('document.body.dataset.state === "selected"');
-        assert.equal((await evaluate("stats()")).queued, 0);
+        assert.ok((await evaluate("stats()")).stopped > replaced);
+        await until("stats().queued > 0");
         console.log("Audio suspend, pause, reset, eject and cartridge replacement cleared queued sources");
     } finally {
         await chrome.send("Target.disposeBrowserContext", context);
