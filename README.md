@@ -1,16 +1,26 @@
-# ts-GBA
+# ts-GBA · Game Boy Advance
 
-A Game Boy Advance emulator project in strict TypeScript targeting the original AGB-001 hardware. [Release notes](docs/RELEASE.md) · [Controls](#try-the-controls) · [Milestones](docs/PLAN.md) · [Hardware references and experiments](docs/TECHNICAL.md)
+**[Download ts-GBA.html](https://github.com/ZeroGlitchX/ts-GBA/releases/latest/download/ts-GBA.html)** · [v1.0.0 release](https://github.com/ZeroGlitchX/ts-GBA/releases/tag/v1.0.0)
 
-**v1.0.0-rc.3** runs local GBA cartridges in one offline HTML file with stereo sound and keyboard, touch or controller input. It supports automatic cartridge saves, nine state slots and a session quick save. [Playback results](docs/TECHNICAL.md#local-game-observations) and [save tests](docs/TECHNICAL.md#save-verification) cover the specific games and sequences checked. GB and GBC software remains with ts-GBC.
+ts-GBA emulates the original Game Boy Advance (AGB-001) in strict TypeScript. It runs offline in a browser with stereo sound and keyboard, touch or controller input. Keep progress with automatic cartridge saves, portable `.sav` files, nine state slots and a session quick save.
+
+[Controls](#try-the-controls) · [Save progress](#save-progress) · [Release notes](docs/RELEASE.md) · [Milestones](docs/PLAN.md) · [Hardware references and experiments](docs/TECHNICAL.md)
 
 ![The indigo ts-GBA handheld with lighthouse pixel art and the emulator controls alongside](docs/console.jpg)
 
 The portrait console keeps the 3:2 screen and places L and R on the front. The [Classic and Solid landscape designs](assets/shells/README.md) include screenshots and reusable CSS. One import selects the layout at build time.
 
-## Open the emulator
+## Play offline
 
-Use Node.js 22 and npm. The release candidate was checked with Node 22.22.1.
+Download `ts-GBA.html` and open it in a modern browser. The single file contains the app, artwork, font and dependency notices. You can play directly from disk. For original Game Boy and Game Boy Color games, use [ts-GBC](https://github.com/ZeroGlitchX/ts-GBC).
+
+Choose **Load ROM** or drop an uncompressed `.gba` file up to 32 MiB onto the page. The emulator reads the entire file locally, checks the header and entry point, then tries the first frame before replacing the current session. The browser uses direct cartridge entry. No BIOS or commercial game is included.
+
+**Start** goes to the game. **Pause** freezes the machine and clears pending sound. **Reset** restarts the game with the same cartridge data. **Eject** returns to the lighthouse.
+
+## Build from source
+
+Use Node.js 22 and npm. The v1.0.0 build was verified with Node 22.22.1.
 
 ```sh
 npm ci
@@ -18,11 +28,7 @@ npm run typecheck
 npm test
 ```
 
-Open `dist/ts-GBA.html` in a browser. This single offline file includes the app, standby art, font and dependency notices. `dist/app/index.html` contains the same page. To work on the source, run `npm run build:preview` and open `index.html`. Run `npm run build` to refresh both standalone files.
-
-Choose **Load ROM** or drop an uncompressed `.gba` file up to 32 MiB onto the page. The emulator reads the entire file locally, checks the header and entry point, then tries the first frame before replacing the current session. The browser uses direct cartridge entry. No BIOS or commercial game is included.
-
-**Start** goes to the game. **Pause** freezes the machine and clears pending sound. **Reset** restarts the game with the same cartridge data. **Eject** returns to the lighthouse.
+Open `dist/ts-GBA.html` or the identical `dist/app/index.html`. To work on the source, run `npm run build:preview` and open `index.html`. Run `npm run build` to refresh both standalone files.
 
 ### Play the test cartridge
 
@@ -43,7 +49,7 @@ Loading a state restores working cartridge memory. If that differs from the curr
 
 Contra Advance uses [in-game passwords](docs/TECHNICAL.md#password-games). Choose **1 Player → Continue Game** to enter a password. You can also use the nine state slots or F5 and F8. This game has no `.sav` file to import or export.
 
-The current build reads slots from RC1 and RC2. New slots require RC2 or later. If you saved Contra Advance on a black screen in RC1, use **Reset** to start it again.
+Version 1.0.0 reads state slots from all three release candidates. New slots require RC2 or later. If you saved Contra Advance on a black screen in RC1, use **Reset** to start it again.
 
 A missing or conflicting save marker leaves cartridge saving unavailable. An EEPROM cartridge can take time to reveal its size. State slots remain available for both. With browser storage blocked, quick saves and raw file transfers still work.
 
@@ -76,7 +82,7 @@ Slide around the D-pad for diagonals and hold other buttons at the same time. Th
 
 ## Tests and local media
 
-- `npm run verify:release` checks the [candidate and SHA-256 digests](docs/RELEASE.md#reproduce-the-package) using an installed Google Chrome. No external media is required.
+- `npm run verify:release` checks the [release and SHA-256 digests](docs/RELEASE.md#reproduce-the-package) using an installed Google Chrome. No external media is required.
 - `npm test` builds both pages and runs the Node tests using generated fixtures.
 - `npm run replay` checks 600 frames of Twin Peaks with and without host presentation, then repeats the movie from reset through generated test firmware.
 - `npm run check:saves` checks local cartridge and state round trips. Pass `-- --matrix /path/to/folder` to show game codes, revisions, digest prefixes and device sizes.

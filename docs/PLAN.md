@@ -93,4 +93,4 @@ The [original trace](TECHNICAL.md#reading-the-trace) remains a regression test f
 
 **Follow-up** — v1.0.0-rc.2 fixes a [nested interrupt stall](TECHNICAL.md#nested-interrupts) during Contra Advance startup. Four additional checkpoints cover its title and first level. [RC3](RELEASE.md) recognizes the password system and preserves existing state slots.
 
-**Distribution** — The candidate is local. After publication, verify the downloaded files against the [recorded SHA-256 values](RELEASE.md#reproduce-the-package).
+**Distribution** — The [v1.0.0 release](https://github.com/ZeroGlitchX/ts-GBA/releases/tag/v1.0.0) provides the standalone `ts-GBA.html`. Compare its SHA-256 with the [build record](RELEASE.md#reproduce-the-package). The optional Twin Peaks test cartridge can be generated locally.

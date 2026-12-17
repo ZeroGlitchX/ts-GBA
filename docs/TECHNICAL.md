@@ -1,6 +1,6 @@
 # AGB-001 hardware notebook
 
-[Overview](../README.md) · [Milestones](PLAN.md) · [Architecture](../assets/gba-architecture.svg) · [Release candidate](RELEASE.md)
+[Overview](../README.md) · [Milestones](PLAN.md) · [Architecture](../assets/gba-architecture.svg) · [Release notes](RELEASE.md)
 
 ## Sources and scope
 
@@ -133,11 +133,11 @@ The [runner](../scripts/vectors.mjs) verifies each SHA-256 digest and stops at t
 | Memory | `08000378` | r12 | 197181 | 197166 | Pass |
 | BIOS readback | `08000270` | r12 | 478095 | 478062 | Pass |
 
-Node 22.22.1, direct entry. **All four original programs passed at Milestone 3.** The release candidate reproduced those comparison clocks. The first ARM run identified case 234. The [regression](../tests/armv4t.test.mjs) checks that a test instruction encoded with PC as the destination restores SPSR without refilling the pipeline.
+Node 22.22.1, direct entry. **All four original programs passed at Milestone 3.** Version 1.0.0 reproduced those comparison clocks. The first ARM run identified case 234. The [regression](../tests/armv4t.test.mjs) checks that a test instruction encoded with PC as the destination restores SPSR without refilling the pipeline.
 
 Milestone 3 adds contention on video accesses. This shifts the phase of the VBlank polling loop, so a comparison can move earlier or later. After each successful register check the runner continues until four frame boundaries have passed and verifies the rendered mode 4 result. All four programs drew “All tests passed” with native SHA-256 `59ce42abae9825c2d2579c5cd838e47d88be917e37ea36ff162d46fc5d0991e3`. The hash records the visually checked local result for regression testing.
 
-### Release candidate checks
+### Release checks
 
 All **11 selected programs** passed from direct entry. The BIOS readback program checks protected fetches. The [generated reset test](#generated-scene-replay) separately exercises execution from address zero.
 
@@ -359,7 +359,7 @@ Advance Wars (AWRP) reproduced an unsupported `BgAffineSet` at `0807A17C` after 
 
 Run `npm run check:saves` with private media in `roms/`, or supply `-- /path/to/folder`. This [local check](../scripts/check-saves.mjs) writes no game or save files. Of 81 images, 20 hit an unsupported firmware call in the first 120 frames before Milestone 6. All 81 completed 120 frames, a state round trip and a ten-frame replay after the changes. Battery records matched for all 67 devices with a known size at that point.
 
-The candidate repeated the same checks on 80 revision 0 images and one revision 1 image with identical totals. Use `npm run check:saves -- --matrix /path/to/folder` to print game codes, revisions, SHA-256 prefixes, devices and outcomes locally. The candidate run included Advance Wars (AWRP revision 0, `9cc6db0832d7b725`) with 64 KiB flash.
+RC3 repeated the same checks on 80 revision 0 images and one revision 1 image with identical totals. Use `npm run check:saves -- --matrix /path/to/folder` to print game codes, revisions, SHA-256 prefixes, devices and outcomes locally. The candidate run included Advance Wars (AWRP revision 0, `9cc6db0832d7b725`) with 64 KiB flash.
 
 | 120-frame sample | Images |
 | --- | ---: |

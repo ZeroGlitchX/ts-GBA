@@ -1,16 +1,6 @@
-# ts-GBA v1.0.0-rc.3
+# ts-GBA v1.0.0
 
-Local release candidate for the original Game Boy Advance (AGB-001). [Controls](../README.md#try-the-controls) · [Save guide](../README.md#save-progress) · [Architecture diagram](../assets/gba-architecture.svg)
-
-## Contra Advance passwords
-
-RC3 recognizes [Contra Advance's password system](TECHNICAL.md#password-games) and shows **In-game passwords · Save states**. Use **1 Player → Continue Game** for passwords. The nine slots and quick save still work. The save format is unchanged from RC2.
-
-## RC2 startup fix
-
-A nested interrupt could put the CPU to sleep before the interrupted handler finished. This blocked Contra Advance on a black screen. The [direct-entry fix](TECHNICAL.md#nested-interrupts) lets the handler finish before checking the pending BIOS wait. The title, Level 1, movement and firing were verified in the standalone page with AAWP revision 0.
-
-Direct-entry slots now preserve interrupt nesting. RC2 reads RC1 slots. RC1 cannot read new direct-entry slots. Cartridge saves and firmware-reset slots retain their original format. If a previous slot already contains the stalled screen, use **Reset**.
+First stable release for the original Game Boy Advance (AGB-001). [Controls](../README.md#try-the-controls) · [Save guide](../README.md#save-progress) · [Architecture diagram](../assets/gba-architecture.svg)
 
 ## What to try
 
@@ -18,7 +8,11 @@ Open `ts-GBA.html` offline and load an uncompressed `.gba` cartridge up to 32 Mi
 
 The browser stores SRAM, flash and EEPROM progress separately from nine state slots. F5 and F8 use one in-memory quick save. Restoring a state with different cartridge data suspends automatic writes to protect your existing progress. Export a `.sav` before clearing browser data or changing origins.
 
-RC1 fixed reads from the two parallel save address ranges on boards without a parallel chip. They now return `FF` per byte. The [no-save test](TECHNICAL.md#external-checks) exposed the issue.
+## Compatibility and upgrades
+
+- Contra Advance uses [passwords](TECHNICAL.md#password-games). Choose **1 Player → Continue Game** to enter one or use a state slot. The [nested interrupt fix](TECHNICAL.md#nested-interrupts) lets the game finish its graphics setup. AAWP revision 0 reached the title and Level 1 in the standalone page.
+- Version 1.0.0 reads RC1, RC2 and RC3 slots. New direct-entry slots preserve interrupt nesting and require RC2 or later. Cartridge saves and firmware-reset slots keep their original formats. If an old slot already contains a stalled screen, use **Reset**.
+- Boards without a parallel save chip return `FF` per byte on both parallel save address ranges. The [no-save probe](TECHNICAL.md#external-checks) covers this behavior.
 
 ## Reproduce the package
 
@@ -34,11 +28,11 @@ The command type-checks the core and app, builds the emulator, runs Node and off
 
 | File in `dist/` | Bytes | Purpose |
 | --- | ---: | --- |
-| `ts-GBA.html` | 145,533 | Standalone emulator. `app/index.html` is byte-identical. |
+| `ts-GBA.html` | 145,528 | Standalone emulator. `app/index.html` is byte-identical. |
 | `Twin-Peaks.gba` | 82,944 | Optional [generated cartridge](../tests/scene.mjs). Start selects night, Reset recalls it and B returns to day. |
 
 ```text
-558f915b3189639b15e287bc52949fd20b617aeffe9e41f1253b03558ea7037c  ts-GBA.html
+74b6264228932adc05f2325321240bfef7d3916d2a09f86ae3c3fd7bc3c3450d  ts-GBA.html
 63a9d0f7b3b9e79d08c69a047500db0439cd1df53443ee857fc52408bac69ec4  Twin-Peaks.gba
 ```
 
@@ -49,7 +43,7 @@ The command type-checks the core and app, builds the emulator, runs Node and off
 | Clean install | 108 tests passed. The development and standalone pages passed offline Chrome checks. The clean build reproduced both files above. |
 | [Boot profiles](TECHNICAL.md#generated-scene-replay) | Direct entry and reset through generated test firmware produced matching native video and stereo PCM for 600 frames. The reset run restored a state inside the Halt handler. |
 | [Optional public tests](TECHNICAL.md#external-checks) | All 11 selected images passed from jsmolka/gba-tests revision `a7113b67e63f83a9b321696ddd7042ccfad6c881` using direct entry. |
-| [Optional local games](TECHNICAL.md#save-verification) | 81/81 short startup and state replays passed. Cartridge data matched for all 67 devices with known sizes. The [AAWP replay](TECHNICAL.md#local-game-observations) matched all four checkpoints. The password screen matched after saving, ejecting, reloading and restoring in offline Chrome. |
+| [Optional local games](TECHNICAL.md#save-verification) | RC3 passed 81/81 short startup and state replays. Cartridge data matched for all 67 devices with known sizes. Offline Chrome restored the password screen after eject and reload. The v1.0.0 HTML differs from RC3 only in its version label and the [AAWP replay](TECHNICAL.md#local-game-observations) matched all four checkpoints. |
 | [RC1 timing baseline](TECHNICAL.md#browser-frame-budget) | Three runs of 600 presentations on the reference host recorded no dropped presentations or audio underruns. |
 
 ## Known limits
