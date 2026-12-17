@@ -1,0 +1,11 @@
+/* Same wide case without the recessed band. */
+@import "./classic.css";
+
+.housing::before { display: none; }
+.dpad { background: linear-gradient(148deg, #323077, #7671c4 70%); box-shadow: inset 0 .29cqw .5cqw #100b3e77, 0 .22cqw .14cqw #b1abfc99; }
+.actions {
+    background: var(--grain), linear-gradient(149deg, #39337d, #655fbe);
+    box-shadow: inset .08cqw .32cqw .58cqw #2118589e, 0 .18cqw .13cqw #a69ffe9c;
+}
+.actions button { box-shadow: inset .15cqw .21cqw .35cqw #fff, inset -.17cqw -.2cqw .28cqw #8a8da8, 0 .45cqw .05cqw #616278, 0 .36cqw .1cqw .42cqw #241d51, .03cqw .8cqw .38cqw .25cqw #17143382; }
+.actions button.held { box-shadow: inset 0 .32cqw .6cqw #1f1c3966, 0 0 .13cqw .42cqw #211c4c; }

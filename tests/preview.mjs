@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { chromium } from "playwright-core";
+import { fixture } from "./fixture.mjs";
+
+const portrait = (await readFile("styles.css", "utf8")).includes('"./assets/shells/portrait.css"');
+const browser = await chromium.launch({ channel: "chrome" });
+const sizes = [[1440, 900], [1280, 720], [1024, 768], [768, 1024], [390, 844], [320, 640]];
+
+async function verify(file) {
+    const page = await browser.newPage({ offline: true, hasTouch: true });
+    page.setDefaultTimeout(5000);
+    const failures = [];
+    page.on("pageerror", e => failures.push(e.message));
+    page.on("request", r => {
+        if (r.url().startsWith("http") || file.startsWith("dist/") && !r.isNavigationRequest()) failures.push(r.url());
+    });
+    await page.addInitScript(() => {
+        window.pads = [];
+        if (window.testBlockedPad) return;
+        Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => window.pads });
+    });
+    await page.goto(pathToFileURL(file).href);
+    await page.evaluate(() => document.fonts.ready);
+    const wait = (selector, text) => page.waitForFunction(([s, t]) =>
+        document.querySelector(s)?.textContent.includes(t), [selector, text]);
+    const held = async (...names) => {
+        const sorted = names.sort().join();
+        await page.waitForFunction(expected => [...document.querySelectorAll("[data-pad].held")]
+            .map(node => node.dataset.pad).sort().join() === expected, sorted);
+        assert.equal(await page.locator("kbd.held").count(), names.length);
+    };
+    const pad = async (index, buttons = [], axes = []) => {
+        await page.evaluate(([i, b, a]) => {
+            const p = window.pads[i];
+            p.buttons.forEach((button, j) => button.pressed = b.includes(j));
+            p.axes = p.axes.map((_, j) => a[j] ?? 0);
+        }, [index, buttons, axes]);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    };
+    const connect = (index, id, mapping = "standard") => page.evaluate(([i, name, mapping]) => {
+        window.pads[i] = name ? {
+            index: i, id: name, mapping, connected: true, axes: Array(8).fill(0),
+            buttons: Array.from({length: 17}, () => ({ pressed: false }))
+        } : null;
+        window.dispatchEvent(new Event(name ? "gamepadconnected" : "gamepaddisconnected"));
+    }, [index, id, mapping]);
+    const drop = (name, data) => page.evaluate(([name, bytes]) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([new Uint8Array(bytes)], name));
+        window.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer, cancelable: true }));
+    }, [name, Array.from(data)]);
+
+    // Compare all pixels before presentation filters. A data URL keeps the canvas origin clean.
+    const png = (await readFile("assets/standby.png")).toString("base64");
+    assert.ok(await page.evaluate(async data => {
+        const canvas = document.querySelector("canvas");
+        const image = new Image();
+        image.src = "data:image/png;base64," + data;
+        await image.decode();
+        if (canvas.width !== 240 || canvas.height !== 160 || image.width !== 240 || image.height !== 160) return false;
+        const source = new OffscreenCanvas(240, 160).getContext("2d");
+        source.drawImage(image, 0, 0);
+        // file: subresources can taint a development canvas. Compare the decoded asset there.
+        const art = document.querySelector("#art");
+        if (!art.complete || art.naturalWidth !== 240) return false;
+        if (art.src.startsWith("file:")) return true;
+        const actual = canvas.getContext("2d").getImageData(0, 0, 240, 160).data;
+        return source.getImageData(0, 0, 240, 160).data.every((v, i) => v === actual[i]);
+    }, png));
+    assert.equal(await page.locator(".deck [data-pad]").count(), 10);
+    assert.deepEqual(await page.locator(".bezel-legend span").allTextContents(), ["RGB DISPLAY", "240 × 160"]);
+    assert.equal(await page.locator("[data-shape]").count(), 0);
+    assert.equal(await page.locator("#pause-btn:disabled,#reset-btn:disabled,.state button:disabled,.state select:disabled").count(), 5);
+    for (const mode of ["light", "dark"]) {
+        if (mode === "dark") await page.click("#theme-toggle");
+        assert.equal(await page.getAttribute("html", "data-theme"), mode);
+        for (const [width, height] of sizes) {
+            await page.setViewportSize({width, height});
+            const screen = await page.locator("canvas").boundingBox();
+            const shell = await page.locator(".handheld").boundingBox();
+            const panel = await page.locator(".panel").boundingBox();
+            const bezel = await page.locator(".bezel").boundingBox();
+            const left = await page.locator("[data-pad=l]").boundingBox();
+            const right = await page.locator("[data-pad=r]").boundingBox();
+            const cross = await page.locator(".dpad").boundingBox();
+            const face = await page.locator(".actions").boundingBox();
+            assert.equal(shell.height > shell.width, portrait);
+            if (portrait) {
+                assert.ok(left.y > bezel.y + bezel.height && left.y + left.height < cross.y);
+                assert.ok(right.y > bezel.y + bezel.height && right.y + right.height < face.y);
+            } else {
+                assert.ok(left.y < bezel.y && right.y < bezel.y);
+                assert.ok(cross.x + cross.width < bezel.x && face.x > bezel.x + bezel.width);
+            }
+            assert.ok(Math.abs(screen.width - screen.height * 1.5) < .1);
+            if (width === 1440) assert.deepEqual([screen.width, screen.height], [480, 320]);
+            assert.ok(width >= 1000 ? panel.x > shell.x + shell.width : panel.y > shell.y + shell.height);
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+            if (width === 1440 && mode === "light" && file.startsWith("dist/") && process.argv.includes("--screenshot")) {
+                await page.screenshot({ path: "docs/console.jpg", quality: 92 });
+            }
+        }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.click("[data-mode=lcd]");
+    await page.locator("#volume").fill("64");
+    await page.click("#mute");
+    await page.reload();
+    assert.equal(await page.getAttribute("html", "data-theme"), "dark");
+    assert.equal(await page.getAttribute(".screen", "data-display"), "lcd");
+    assert.equal(await page.textContent("#volume-level"), "64%");
+    assert.equal(await page.getAttribute("#mute", "aria-pressed"), "true");
+    await page.click("#mute");
+    await page.click("#sound-test");
+    await wait("#sound-test", "♪");
+    await wait("#sound-test", "Test");
+    assert.ok(await page.isHidden("#error"));
+    await page.click("[data-mode=smooth]");
+    assert.equal(await page.getAttribute(".screen", "data-display"), "smooth");
+
+    const chooser = page.waitForEvent("filechooser");
+    await page.click("#open-screen");
+    await (await chooser).setFiles({name: "first.GBA", mimeType: "application/octet-stream", buffer: fixture()});
+    await wait("#info-title", "LIGHTHOUSE");
+    await drop("wrong.gbc", fixture());
+    await wait("#error", "uncompressed");
+    const broken = fixture();
+    broken[0xbc]++;
+    await drop("broken.gba", broken);
+    await wait("#error", "complement");
+    assert.equal(await page.textContent("#info-title"), "LIGHTHOUSE");
+    await drop("second.gba", fixture("HARBOR"));
+    await wait("#info-title", "HARBOR");
+    assert.ok(await page.isHidden("#error"));
+    await page.click("#eject");
+    await wait("#info-title", "No ROM loaded");
+
+    await page.focus("[data-pad=a]");
+    await page.keyboard.down("Space");
+    await held("a");
+    await page.keyboard.up("Space");
+    await page.evaluate(() => document.activeElement.blur());
+    for (const code of ["ArrowLeft", "z", "w", "Enter"]) await page.keyboard.down(code);
+    await held("left", "b", "r", "start");
+    assert.equal(await page.getAttribute(".deck", "data-keyinput"), "02d5");
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await held();
+    for (const code of ["ArrowLeft", "z", "w", "Enter"]) await page.keyboard.up(code);
+    await page.keyboard.down("q");
+    await page.click("#controls");
+    await held();
+    await page.keyboard.up("q");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#help", { state: "hidden" });
+
+    const client = await page.context().newCDPSession(page);
+    async function touch(selector, id, x = .5, y = .5) {
+        const rect = await page.locator(selector).boundingBox();
+        return { x: rect.x + rect.width * x, y: rect.y + rect.height * y, id };
+    }
+    const points = [await touch(".dpad", 1, .5, .15), await touch("[data-pad=b]", 2), await touch("[data-pad=l]", 3)];
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: points });
+    await held("up", "b", "l");
+    points[0] = await touch(".dpad", 1, .79, .22);
+    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: points });
+    await held("up", "right", "b", "l");
+    await client.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    await held();
+    await client.detach();
+
+    await connect(0, "Xbox Wireless Controller");
+    await connect(1, "8BitDo Pro 2", "");
+    await pad(0, [0, 4, 9]);
+    await held("b", "l", "start");
+    await page.keyboard.down("z");
+    await pad(0);
+    await held("b");
+    await page.keyboard.up("z");
+    await held();
+    await page.click("#pad-setup");
+    await page.selectOption("#pad-layout", "labels");
+    await page.click("#pad-cancel");
+    await pad(0, [0]);
+    await held("b");
+    await pad(0);
+    await page.click("#pad-setup");
+    await page.selectOption("#pad-layout", "labels");
+    await page.click("#pad-apply");
+    await pad(0, [0]);
+    await held("a");
+    await pad(0);
+    await page.click("#pad-setup");
+    await page.selectOption("#pad-select", { index: 2 });
+    await wait("#pad-name", "8BitDo");
+    await page.click("[data-bind=a]");
+    await pad(1, [7]);
+    await wait("#pad-signal", "Button 7");
+    await wait("[data-bind=a] small", "B7");
+    await pad(1);
+    await page.click("#pad-test");
+    for (const button of [12, 13, 14, 15, 2, 3, 4, 5, 8, 9]) {
+        await pad(1, [button]);
+        await pad(1);
+    }
+    await page.click("#test-apply");
+    await page.click("#pad-apply");
+    await pad(1, [3], [0, 0, 0, 0, 0, 0, -1, 1]);
+    await held("a", "left", "down");
+    await connect(1, null);
+    await held();
+    await pad(0, [0]);
+    await held();
+    await connect(2, "8BitDo Pro 2", "");
+    await pad(2, [2, 5]);
+    await held("b", "r");
+    await page.reload();
+    await connect(0, "Xbox Wireless Controller");
+    await pad(0, [0]);
+    await held();
+    await connect(1, "8BitDo Pro 2", "");
+    await pad(1, [3]);
+    await held("a");
+    await pad(1);
+    await page.click("#pad-setup");
+    await page.click("#pad-defaults");
+    await page.click("#pad-apply");
+    await pad(1, [1]);
+    await held("a");
+    await pad(1);
+    await held();
+    // Restricted browsing contexts must keep keyboard and on-screen input available.
+    await page.addInitScript(() => {
+        window.testBlockedPad = true;
+        Object.defineProperty(window, "localStorage", { get() { throw new Error("Storage blocked"); } });
+        Object.defineProperty(navigator, "getGamepads", { value: undefined });
+    });
+    await page.reload();
+    await wait("#gamepad", "Unavailable");
+    await page.click("#theme-toggle");
+    assert.ok(await page.isVisible("#storage-warning"));
+    await page.click("#pad-setup");
+    await wait("#pad-help", "HTTPS");
+    assert.ok(await page.isDisabled("#pad-test"));
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#pad-dialog", { state: "hidden" });
+    await page.keyboard.down("x");
+    await held("a");
+    await page.keyboard.up("x");
+    await held();
+    assert.deepEqual(failures, []);
+    console.log(file, "passed offline layout, display, audio, media, keyboard, touch and gamepad tests");
+    await page.close();
+}
+
+try {
+    console.log("Chrome", browser.version());
+    for (const file of ["index.html", "dist/ts-GBA.html"]) await verify(file);
+    assert.deepEqual(await readFile("dist/ts-GBA.html"), await readFile("dist/app/index.html"));
+} finally {
+    await browser.close();
+}

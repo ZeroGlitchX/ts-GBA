@@ -1,0 +1,100 @@
+# AGB-001 hardware notebook
+
+[Overview](../README.md) · [Milestones](PLAN.md)
+
+## Sources and scope
+
+This project targets GBA mode on the original Game Boy Advance. The portrait case is a presentation choice. Hardware behavior and display timing are independent of shell orientation.
+
+| Reference | Where to look | Use |
+| --- | --- | --- |
+| Nintendo of America, [AGB Programming Manual v1.22](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf), August 10, 2001, AGB-06-0001-002B6, archived copy | Sections 2.3–3.3, 4–9, 10–12, 14–18 | Access widths, wait control, LCD, rendering, sound, timers, DMA, keypad, interrupts, power, system calls and registration data. Chapter 13 covers link functions. |
+| Arm, [ARM7TDMI Technical Reference Manual, DDI 0029G](https://documentation-service.arm.com/static/5e8e1323fd977155116a3129) | Sections 2.2–2.8, 3, 6.2–6.20 | Core state, register banking, exceptions, bus signals and instruction cycle sequences. Apply GBA bus costs to those transfers. |
+| [GBATEK](https://mgba-emu.github.io/gbatek/) by Martin Korth, community reference | GBA Memory Map, LCD Timings, Keypad Input, Cartridge Header, Backup Media, BIOS Functions | Cross-check register details, edge cases, the header complement and cartridge protocols. |
+| [mGBA timing constant](https://github.com/mgba-emu/mgba/blob/master/include/mgba/internal/gba/gba.h), [mGBA suite](https://github.com/mgba-emu/suite) and [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests) | GBA_ARM7TDMI_FREQUENCY, timing and instruction tests | Independent comparisons. Pin revisions and record hardware results when using these. The Milestone 1 tests use generated code. External CPU suites are planned for Milestone 2. |
+
+Prefer a repeatable measurement on a named board when references disagree. Preserve the smallest input, initial state, expected and actual events with timestamps, and the first mismatch. Never treat agreement between two emulators alone as a hardware measurement.
+
+## Machine clock and ownership
+
+Plan for a headless, strict TypeScript machine. One clock equals one ARM7TDMI cycle at nominal 16,777,216 Hz. Four clocks per dot × 308 dots = 1,232 clocks per line. A frame has 228 lines, of which 160 are visible. From line 0, line 160 begins at cycle 197,120 and the next frame at 280,896. Dividing the clock by the frame length gives **59.72750057 Hz** or **16.742706 ms**. Use the integer ratio even when a reference rounds the frame rate differently. Region letters do not select a TV refresh rate.
+
+Do not infer the HBlank flag, IRQ or DMA trigger from the 240 visible pixels. Probe each edge and the final VBlank line separately. Advance to observable events with stable tie ordering. Trace competing events before fixing their priority. Browser animation frames present completed output. They never clock individual devices.
+
+| Owner | Address or resource | State to preserve and test |
+| --- | --- | --- |
+| CPU | ARMv4T, little endian | Banked registers, CPSR/SPSRs, pipeline, exceptions, ARM and Thumb state. Use exact 64-bit intermediates where needed. |
+| Firmware | `00000000`, 16 KiB | Reset path, protected reads and BIOS latch. A direct Game Pak entry is a separate profile from BIOS reset at zero. Never distribute firmware. |
+| Bus | `02000000` EWRAM 256 KiB, `03000000` IWRAM 32 KiB | 16-bit external and 32-bit internal transfers, mirrors, alignment and data latch. Account for sequential and nonsequential cycles. |
+| I/O and scheduler | `04000000` | Dispatch per register. Keep timer prescalers, cascade, DMA requests and priority, IE/IF/IME, HALT wake conditions and pending deadlines. |
+| LCD | `05000000` palette 1 KiB, `06000000` VRAM 96 KiB, `07000000` OAM 1 KiB | BGR555 output, display state, affine accumulators, object limits, window and blending order. Test VRAM aliasing and byte writes per region. |
+| Sound | `04000060–A7` | Four PSG voices, two 32-byte Direct Sound FIFOs, timer 0/1 selection, DMA 1/2 refill requests, panning and bias. Keep host audio buffers outside snapshots. |
+| Game Pak | `08000000`, `0A000000`, `0C000000` | Three wait windows onto the same ROM. Track WAITCNT, prefetch and bus ownership. Serial EEPROM shares the ROM space. |
+| Backup device | `0E000000` for SRAM or flash | 8-bit bus, flash commands and selected bank. EEPROM, GPIO and RTC require their own protocol state. |
+| Keypad | `04000130` and `04000132` | KEYINPUT bits 0–9 in order A, B, Select, Start, Right, Left, Up, Down, R, L. Merge positive host masks, invert once for active-low reads. Evaluate KEYCNT interrupts separately. |
+
+## First experiment
+
+Generate a small byte array in Node. Enter ARM state at `08000000` directly, with no boot logo or BIOS call. Offsets and encodings below are hexadecimal. Words and halfwords are stored little endian. These encodings were checked with Clang targeting ARM7TDMI and llvm-objdump. Execution is a Milestone 1 test.
+
+| Offset | Encoding | Expected operation |
+| --- | --- | --- |
+| 00 | EA00002E | Branch to C0 using PC = entry + 8 |
+| C0 | E3A00403 | Set r0 to 03000000 |
+| C4 | E3A0102A | Set r1 to 42 decimal |
+| C8 | E5801000 | Store r1 at [r0] |
+| CC | E5902000 | Load [r0] into r2 |
+| D0 | E28F3001 | Set r3 to PC + 1 = 080000D9 |
+| D4 | E12FFF13 | BX r3, refill in Thumb at D8 |
+| D8 | 3201 | Add one to r2 and set flags |
+| DA | 6042 | Store 43 decimal at [r0 + 4] |
+| DC | E7FE | Branch to DC |
+
+Stop after step ten and check the two values, state bit and next instruction address. Log fetches separately from execution addresses. A pipeline offset error skips the first write or enters Thumb at the wrong halfword.
+
+## Reading the trace
+
+Run `npm run trace`. The [driver](../scripts/trace.mjs) runs ten instructions from the [generated image](../tests/fixture.mjs) without a ROM directory or firmware. The entry branch and the 30 bytes at `C0–DD` matched a separate Clang ARM7TDMI assembly of the program. The checksum and registration data are synthetic.
+
+[Arm7tdmi.directEntry](../src/cpu.ts) starts with zeroed general registers and IWRAM, CPSR `1F` (ARM System mode), and a two-instruction pipeline fill from the Game Pak. This is a test profile. A BIOS reset would start at address zero. The CPU implements ARM conditional execution, immediate MOV and ADD with optional flag updates, immediate pre-indexed word LDR/STR without writeback, B and BX. Thumb supports ADDS imm8, STR imm5, B and BX. Unsupported instructions that pass their condition stop with the state, encoding, instruction address and detection cycle.
+
+Each numbered line describes execution. Indented rows give start cycle, duration, access type, address and value. `N` starts a nonsequential transfer, `S` continues a burst and `I` is an internal cycle. R15 addresses the concurrent fetch, eight bytes ahead in ARM and four in Thumb. A branch discards the fall-through fetch and fills the pipeline at the destination. BX selects the instruction set from target bit zero before alignment. See [Arm DDI 0029G](https://documentation-service.arm.com/static/5e8e1323fd977155116a3129#page=143), sections 6.2, 6.4–6.5 and 6.7–6.8.
+
+[Bus](../src/bus.ts) models the first ROM window and 32 KiB IWRAM. At WAITCNT zero with Game Pak prefetch disabled, each 16-bit ROM transfer costs five clocks for N or three for S. A word needs two transfers. A 128 KiB boundary restarts a burst. An aligned IWRAM word takes one cycle, and the load adds one internal cycle. Data access interrupts the fetch sequence. See [AGB Programming Manual](https://mutantstargoat.com/~nuclear/tmp/gba_prog_manual.pdf#page=22), section 3.3, and [GBATEK](https://mgba-emu.github.io/gbatek/) under GBA System Control. Unmapped memory, out-of-image fetches and unaligned word transfers stop here. Their hardware behavior belongs to the next milestone.
+
+| Cycle | Observation |
+| --- | --- |
+| 0–13 | Read two ARM words to fill the pipeline. |
+| 14 | Execute the entry branch. The instruction at offset 8 is fetched and discarded. |
+| 52, 61, 62 | Store 42, load it back, then complete the load in an internal cycle. |
+| 71, 77, 85 | Execute BX, start the Thumb refill and execute the first halfword. |
+| 91 | Write 43 at `03000004`. |
+| 92–104 | Branch back to `080000DC`. The next step starts at 105. |
+
+The 105 clocks are a model result pending physical measurement. The [regression tests](../tests/cpu.test.mjs) compare every instruction and bus transfer, exercise both state transitions and change `EA00002E` to `EA00002F`. The first encoded word then differs, and the branch lands at `080000C4` instead of `080000C0`. Debug reads leave the clock unchanged.
+
+## Console preview
+
+The [portrait layout](../assets/shells/portrait.css) uses a 240 × 160 display with L and R on the front. [Classic and Solid](../assets/shells/README.md) reuse the same HTML, switches and screen. The build inlines only the selected styles and keeps the archive screenshots separate.
+
+The browser entry point is [main.ts](../src/main.ts). The [cartridge header reader](../src/cartridge.ts) and [gamepad mappings](../src/gamepads.ts) also type-check without DOM libraries. [input.ts](../src/input.ts) merges keyboard, captured pointers and one selected gamepad by source. Releasing one source leaves any others intact. The console's `data-keyinput` shows the ten active-low bits for inspection. A future machine will sample them separately from host presentation.
+
+[Gamepad setup](../src/padSetup.ts) retains the previous automatic choice while connected. A pinned device waits for its return. Profiles use browser ID, mapping, button and axis counts and an occurrence number. Two identical controllers may swap identity when both disconnect and reconnect in a different order. Raw devices can use different button numbers, so try the guided sequence before concluding a physical button is faulty.
+
+[Browser checks](../tests/preview.mjs) run with `npm run test:browser` and no networking. Milestone 1 checks used Chrome 159.0.8154.58 on Linux. The development page and inline HTML passed with Portrait, Classic and Solid in both themes at 1440 × 900, 1280 × 720, 1024 × 768, 768 × 1024, 390 × 844 and 320 × 640. The script checks the embedded art against the source PNG, keyboard focus and release, touch diagonals with B and L, cancellation, a simulated standard Xbox pad and a raw 8BitDo profile, guided setup, pinning, reconnect, reload, file replacement, eject, audio controls and fallback with storage and gamepad access blocked. The two standalone entry points were byte-identical for each layout. The chime check observes the Web Audio control path. Physical controllers, speakers and mobile hardware still need hands-on testing.
+
+## Local cartridge survey
+
+`npm run inspect` reads files locally and reports aggregate counts only. The initial sample had 60 distinct SHA-256 digests and 60 different game codes. All had an in-range ARM branch, the fixed byte `0x96` at offset `0xB2` and a matching header complement. These tests cannot certify the payload or establish playability.
+
+| Observation | Count |
+| --- | --- |
+| Size in MiB | 4 × 18, 8 × 28, 16 × 12, 32 × 2 |
+| Final game-code letter | P × 41, E × 17, X × 2 |
+| Library markers | EEPROM × 22, SRAM × 19, SRAM_F × 5, FLASH × 6, FLASH512 × 3, FLASH1M × 1 |
+| No recognized save marker | 4 |
+| SIIRTC version marker | 0 |
+
+Compute the complement by summing bytes `A0` through `BC` inclusive, adding `19` hexadecimal, then negating modulo 256. Compare with byte `BD`. The preview accepts a nonstandard fixed byte when a plausible ARM branch enters the supplied file and flags this case. It does not require a manufacturer logo. Neither branch shape nor a matching header proves that hardware will boot the image.
+
+[The survey script](../scripts/inspect.mjs) searches raw bytes for versioned library names. A marker can be unused and a custom driver can have none. Confirm backup hardware with observed transactions. Useful local follow-ups include AA2P for EEPROM, AMKP for flash, and AX4P for banked flash. Keep the four unknowns visible in future compatibility runs. Never infer that a game cannot save solely from a missing string.
