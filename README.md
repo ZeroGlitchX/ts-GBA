@@ -30,6 +30,12 @@ npm test
 
 Open `dist/ts-GBA.html` or the identical `dist/app/index.html`. To work on the source, run `npm run build:preview` and open `index.html`. Run `npm run build` to refresh both standalone files.
 
+### Standby artwork
+
+Edit the 240 × 160 [PNG master](assets/standby.png) and export [standby.webp](assets/standby.webp) at the same dimensions. You can choose your own compression in an image editor. For a lossless export, `npm run build:art` uses ImageMagick 7 with WebP support. It checks the dimensions and pixels before replacing the WebP.
+
+Run `npm run build` to embed your WebP unchanged. For the original v1.0.0 download and its checksums, see the [release notes](docs/RELEASE.md#reproduce-the-package).
+
 ### Play the test cartridge
 
 Run `npm run scene` and open `dist/Twin-Peaks.gba` in the emulator. Press **Start** for night, then **Reset** to see the night sky return from SRAM. Press **B** to bring back daylight. This short ARM program exercises the cartridge path without any external media.
@@ -82,7 +88,7 @@ Slide around the D-pad for diagonals and hold other buttons at the same time. Th
 
 ## Tests and local media
 
-- `npm run verify:release` checks the [release and SHA-256 digests](docs/RELEASE.md#reproduce-the-package) using an installed Google Chrome. No external media is required.
+- `npm run verify:release` checks the [build and SHA-256 digests](docs/RELEASE.md#reproduce-the-package) using an installed Google Chrome. No external media is required.
 - `npm test` builds both pages and runs the Node tests using generated fixtures.
 - `npm run replay` checks 600 frames of Twin Peaks with and without host presentation, then repeats the movie from reset through generated test firmware.
 - `npm run check:saves` checks local cartridge and state round trips. Pass `-- --matrix /path/to/folder` to show game codes, revisions, digest prefixes and device sizes.

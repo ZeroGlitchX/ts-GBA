@@ -55,11 +55,11 @@ async function verify(file) {
     }, [name, Array.from(data)]);
 
     // Compare all pixels before presentation filters. A data URL keeps the canvas origin clean.
-    const png = (await readFile("assets/standby.png")).toString("base64");
+    const webp = await readFile("assets/standby.webp", "base64");
     assert.ok(await page.evaluate(async data => {
         const canvas = document.querySelector("canvas");
         const image = new Image();
-        image.src = "data:image/png;base64," + data;
+        image.src = "data:image/webp;base64," + data;
         await image.decode();
         if (canvas.width !== 240 || canvas.height !== 160 || image.width !== 240 || image.height !== 160) return false;
         const source = new OffscreenCanvas(240, 160).getContext("2d");
@@ -67,10 +67,11 @@ async function verify(file) {
         // file: subresources can taint a development canvas. Compare the decoded asset there.
         const art = document.querySelector("#art");
         if (!art.complete || art.naturalWidth !== 240) return false;
-        if (art.src.startsWith("file:")) return true;
+        if (art.src.startsWith("file:")) return art.src.endsWith("/assets/standby.webp");
+        if (art.src !== image.src) return false;
         const actual = canvas.getContext("2d").getImageData(0, 0, 240, 160).data;
         return source.getImageData(0, 0, 240, 160).data.every((v, i) => v === actual[i]);
-    }, png));
+    }, webp));
     assert.equal(await page.locator(".deck [data-pad]").count(), 10);
     assert.deepEqual(await page.locator(".bezel-legend span").allTextContents(), ["RGB DISPLAY", "240 × 160"]);
     assert.equal(await page.locator("[data-shape]").count(), 0);

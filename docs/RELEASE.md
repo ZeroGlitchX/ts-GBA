@@ -16,7 +16,7 @@ The browser stores SRAM, flash and EEPROM progress separately from nine state sl
 
 ## Reproduce the package
 
-The checked environment used Node.js 22.22.1, npm 9.2.0 and Google Chrome 159.0.8154.58 on Linux x64. Install Chrome separately for the offline browser tests. Start in a clean checkout with no local cartridges or firmware.
+Check out the `v1.0.0` tag to reproduce the published PNG-based package. The checked environment used Node.js 22.22.1, npm 9.2.0 and Google Chrome 159.0.8154.58 on Linux x64. Install Chrome separately for the offline browser tests. Start in a clean checkout with no local cartridges or firmware.
 
 ```sh
 npm ci
@@ -33,6 +33,15 @@ The command type-checks the core and app, builds the emulator, runs Node and off
 
 ```text
 74b6264228932adc05f2325321240bfef7d3916d2a09f86ae3c3fd7bc3c3450d  ts-GBA.html
+63a9d0f7b3b9e79d08c69a047500db0439cd1df53443ee857fc52408bac69ec4  Twin-Peaks.gba
+```
+
+### Unreleased WebP build
+
+The source branch embeds [standby.webp](../assets/standby.webp) and produces a 144,401-byte HTML file. The cartridge stays identical. These checksums let `npm run verify:release` validate this source build separately from the published files above. For custom artwork, use `npm test` and `npm run test:browser` instead of the fixed checksum check.
+
+```text
+2864ac66f4b883daac52cd3c7338d88277781d922b9c6e3ae1f695ff58a4b799  ts-GBA.html
 63a9d0f7b3b9e79d08c69a047500db0439cd1df53443ee857fc52408bac69ec4  Twin-Peaks.gba
 ```
 

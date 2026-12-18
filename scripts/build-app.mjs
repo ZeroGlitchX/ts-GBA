@@ -6,7 +6,7 @@ const [template, manifest, license, hashLicense, art, script, css] = await Promi
     readFile("package.json", "utf8"),
     readFile("assets/press-start-2p-LICENSE.txt", "utf8"),
     readFile("node_modules/fast-sha256/LICENSE", "utf8"),
-    readFile("assets/standby.png"),
+    readFile("assets/standby.webp"),
     readFile("dist/app.js", "utf8"),
     build({ entryPoints: ["styles.css"], bundle: true, minify: true, write: false,
         target: "es2022", loader: { ".woff2": "dataurl" } })
@@ -17,7 +17,7 @@ const page = template
     .replace("<head>", `<head>\n    <meta name="generator" content="ts-GBA ${version}">`)
     .replace('<link rel="stylesheet" href="styles.css">', () =>
         `<style>/*\n${license.trim()}\n\nfast-sha256 ${dependencies["fast-sha256"]}\n${hashLicense.trim()}\n*/\n${css.outputFiles[0].text}</style>`)
-    .replace('src="assets/standby.png"', () => `src="data:image/png;base64,${art.toString("base64")}"`)
+    .replace('src="assets/standby.webp"', () => `src="data:image/webp;base64,${art.toString("base64")}"`)
     .replace('<script defer src="dist/app.js"></script>', () => `<script type="module">${js.code}</script>`);
 
 if (/<(?:script|link|img)\b[^>]*\b(?:src|href)="(?!data:)/i.test(page)

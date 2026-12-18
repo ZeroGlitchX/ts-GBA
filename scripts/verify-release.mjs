@@ -18,7 +18,7 @@ for (const notice of [
     (await readFile("assets/press-start-2p-LICENSE.txt", "utf8")).trim(),
     (await readFile("node_modules/fast-sha256/LICENSE", "utf8")).trim()
 ]) assert.ok(html.includes(notice), "Missing version or dependency notice");
-assert.ok(html.includes("data:font/woff2;base64,") && html.includes("data:image/png;base64,"));
+assert.ok(html.includes("data:font/woff2;base64,") && html.includes("data:image/webp;base64," + await readFile("assets/standby.webp", "base64")));
 assert.doesNotMatch(html, /Try demo|TWIN PEAKS|sourceMappingURL=|file:\/\//i);
 
 if (existsSync(".git")) {
@@ -26,7 +26,7 @@ if (existsSync(".git")) {
     // tracked file remains visible here even if a later ignore rule hides it.
     const paths = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
         {encoding: "utf8"}).split("\0").filter(Boolean);
-    const allowed = /^(?:\.gitignore|README\.md|index\.html|styles\.css|(?:tsconfig|package|package-lock)\.json|src\/[\w-]+\.ts|(?:tests|scripts)\/[\w.-]+\.mjs|docs\/[\w.-]+\.(?:md|jpg|png)|assets\/(?:shells\/)?[\w.-]+\.(?:svg|png|jpg|txt|woff2|md|css))$/;
+    const allowed = /^(?:\.gitignore|LICENSE|README\.md|index\.html|styles\.css|(?:tsconfig|package|package-lock)\.json|src\/[\w-]+\.ts|(?:tests|scripts)\/[\w.-]+\.mjs|docs\/[\w.-]+\.(?:md|jpg|png)|assets\/(?:shells\/)?[\w.-]+\.(?:svg|png|webp|jpg|txt|woff2|md|css))$/;
     const review = paths.filter(path => !allowed.test(path));
     assert.deepEqual(review, [], "Review unexpected release paths for private media or build output");
     console.log("Reviewed", paths.length, "source paths");
